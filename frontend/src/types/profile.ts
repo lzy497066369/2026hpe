@@ -1,0 +1,11 @@
+import type { RegistrationAuditStatus } from './registration'
+
+export interface ProfileSummary {
+  userId: string
+  name: string
+  phone?: string
+  address?: string
+  registrationStatus: RegistrationAuditStatus
+  workCount: number
+  prizeCount: number
+}

@@ -1,0 +1,27 @@
+:root {
+  --activity-blue-900: #003b8f;
+  --activity-blue-700: #006be8;
+  --activity-blue-500: #0b8cff;
+  --activity-yellow-500: #ffd94a;
+  --activity-red-500: #ff4f5f;
+  --activity-ink: #10213f;
+  --activity-paper: #fff7d9;
+  --activity-white: #ffffff;
+
+  --font-display: "Microsoft YaHei", "PingFang SC", sans-serif;
+  --font-body: "Microsoft YaHei", "PingFang SC", sans-serif;
+
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+
+  --shadow-panel: 0 10px 0 #063378, 0 20px 28px rgba(0, 36, 96, 0.25);
+  --z-dialog: 1000;
+}

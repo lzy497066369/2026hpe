@@ -1,0 +1,6 @@
+:root:root {
+  --van-primary-color: var(--activity-blue-700);
+  --van-button-primary-background: var(--activity-blue-700);
+  --van-button-primary-border-color: var(--activity-blue-700);
+  --van-dialog-radius: var(--radius-lg);
+}
