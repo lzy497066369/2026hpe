@@ -9,6 +9,8 @@ import infoItemLargeBgUrl from '@/assets/image/common/info-item-bg2.png'
 import primaryButtonUrl from '@/assets/image/common/submit-buttom.png'
 import bgUrl from '@/assets/image/common/work-page-bg.png'
 import returnButtonUrl from '@/assets/image/common/return-buttom.png'
+import releaseWorkBgUrl from '@/assets/image/release-work/work-bg.png'
+import releaseWorkBorderUrl from '@/assets/image/release-work/work-border-bg.png'
 import { useActivityStore } from '@/stores/activity'
 import type { WorkGroup, WorkType } from '@/types/work'
 
@@ -68,7 +70,13 @@ function goBack() {
       </header>
 
       <form class="work-submit-content" @submit.prevent="submitWork">
-        <label class="work-submit-upload">
+        <label
+          class="work-submit-upload"
+          :style="{
+            backgroundImage: `url(${releaseWorkBgUrl})`,
+            borderImageSource: `url(${releaseWorkBorderUrl})`,
+          }"
+        >
           <input
             v-model="form.fileName"
             class="work-submit-upload__input"
@@ -206,39 +214,34 @@ function goBack() {
   max-height: 29dvh;
   overflow: hidden;
   box-sizing: border-box;
-  background:
-    linear-gradient(135deg, rgba(0, 240, 255, 0.16) 0 2px, transparent 2px 18px),
-    repeating-linear-gradient(90deg, rgba(65, 120, 255, 0.08) 0 12px, transparent 12px 24px),
-    repeating-linear-gradient(0deg, rgba(65, 120, 255, 0.08) 0 12px, transparent 12px 24px),
-    linear-gradient(180deg, #0034b8 0%, #002587 100%);
-  border: clamp(4px, 0.85vw, 8px) solid #7ecbff;
-  border-radius: clamp(12px, 2.4vw, 22px);
-  box-shadow:
-    inset 0 0 0 clamp(3px, 0.7vw, 6px) #1135c4,
-    inset 0 0 0 clamp(6px, 1.2vw, 11px) rgba(255, 255, 255, 0.82),
-    inset 0 0 clamp(34px, 6vw, 58px) rgba(0, 206, 255, 0.22),
-    0 clamp(3px, 0.7vw, 6px) 0 #1231a8;
+  background-color: #002d9d;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-clip: padding-box;
+  background-origin: padding-box;
+  background-size: 100% 100%;
+  border: clamp(18px, 3.6vw, 34px) solid transparent;
+  border-image-slice: 42;
+  border-image-repeat: stretch;
 }
 
-.work-submit-upload::before {
+.work-submit-upload::after {
   position: absolute;
-  inset: clamp(16px, 3vw, 28px);
+  top: 49%;
+  left: 50%;
+  z-index: 1;
+  width: 29%;
+  height: 13%;
   pointer-events: none;
   content: "";
-  background:
-    linear-gradient(#22f0ff, #22f0ff) left top / clamp(22px, 4.4vw, 42px) clamp(5px, 0.9vw, 8px) no-repeat,
-    linear-gradient(#22f0ff, #22f0ff) left top / clamp(5px, 0.9vw, 8px) clamp(22px, 4.4vw, 42px) no-repeat,
-    linear-gradient(#22f0ff, #22f0ff) right top / clamp(22px, 4.4vw, 42px) clamp(5px, 0.9vw, 8px) no-repeat,
-    linear-gradient(#22f0ff, #22f0ff) right top / clamp(5px, 0.9vw, 8px) clamp(22px, 4.4vw, 42px) no-repeat,
-    linear-gradient(#22f0ff, #22f0ff) left bottom / clamp(22px, 4.4vw, 42px) clamp(5px, 0.9vw, 8px) no-repeat,
-    linear-gradient(#22f0ff, #22f0ff) left bottom / clamp(5px, 0.9vw, 8px) clamp(22px, 4.4vw, 42px) no-repeat,
-    linear-gradient(#22f0ff, #22f0ff) right bottom / clamp(22px, 4.4vw, 42px) clamp(5px, 0.9vw, 8px) no-repeat,
-    linear-gradient(#22f0ff, #22f0ff) right bottom / clamp(5px, 0.9vw, 8px) clamp(22px, 4.4vw, 42px) no-repeat;
+  background: linear-gradient(180deg, #0038bd 0%, #00298f 100%);
+  transform: translate(-50%, -50%);
 }
 
 .work-submit-upload__input {
   position: absolute;
   inset: 0;
+  z-index: 3;
   width: 100%;
   height: 100%;
   padding: 0;
@@ -247,6 +250,8 @@ function goBack() {
 }
 
 .work-submit-upload__text {
+  position: relative;
+  z-index: 2;
   max-width: 70%;
   overflow: hidden;
   color: #ffffff;
