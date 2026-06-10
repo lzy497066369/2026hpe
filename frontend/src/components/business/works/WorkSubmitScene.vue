@@ -225,19 +225,6 @@ function goBack() {
   border-image-repeat: stretch;
 }
 
-.work-submit-upload::after {
-  position: absolute;
-  top: 49%;
-  left: 50%;
-  z-index: 1;
-  width: 29%;
-  height: 13%;
-  pointer-events: none;
-  content: "";
-  background: linear-gradient(180deg, #0038bd 0%, #00298f 100%);
-  transform: translate(-50%, -50%);
-}
-
 .work-submit-upload__input {
   position: absolute;
   inset: 0;
