@@ -1,0 +1,6 @@
+.composer/
+*.log
+*.zip
+.vite-hpe/
+dist/
+node_modules/

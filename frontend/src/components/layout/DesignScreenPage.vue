@@ -21,7 +21,7 @@ interface Props {
 
 const props = withDefaults(defineProps<Props>(), {
   actions: () => [],
-  showActionBar: true,
+  showActionBar: false,
 })
 
 const router = useRouter()

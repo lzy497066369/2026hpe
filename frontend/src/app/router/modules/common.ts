@@ -14,6 +14,12 @@ export const commonRoutes: RouteRecordRaw[] = [
     meta: { title: '活动规则' },
   },
   {
+    path: '/clear-cache',
+    name: 'clear-cache',
+    component: () => import('@/pages/common/ClearCachePage.vue'),
+    meta: { title: '清理缓存' },
+  },
+  {
     path: '/game',
     name: 'game-home',
     component: () => import('@/pages/game/GameHomePage.vue'),
@@ -24,6 +30,12 @@ export const commonRoutes: RouteRecordRaw[] = [
     name: 'game-play',
     component: () => import('@/pages/game/GamePlayPage.vue'),
     meta: { title: '游戏中', requiresAuth: true },
+  },
+  {
+    path: '/game/three-play',
+    name: 'game-three-play',
+    component: () => import('@/pages/game/GameThreePlayPage.vue'),
+    meta: { title: '3D 跑酷试玩', requiresAuth: true },
   },
   {
     path: '/game/result',

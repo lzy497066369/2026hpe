@@ -89,7 +89,6 @@ import workUrl from '@/assets/image/index/work.png'
 .home-header__rule {
   display: block;
   width: min(calc(var(--stage-width) * 0.178), 167px);
-  margin-top: min(0.6dvh, 10px);
   transition:
     filter 180ms ease,
     transform 180ms ease;
@@ -163,7 +162,7 @@ import workUrl from '@/assets/image/index/work.png'
 
 @media (min-aspect-ratio: 3 / 4) {
   .home-stage {
-    --stage-width: min(calc(100dvh * 941 / 1670), 941px);
+    --stage-width: min(calc(100dvh * 941 / 1672), 941px);
   }
 }
 

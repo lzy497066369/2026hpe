@@ -1,36 +1,40 @@
 <script setup lang="ts">
-import { computed, shallowRef } from 'vue'
+import { computed, onMounted, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
 import logoUrl from '@/assets/image/logo.png'
 import bgUrl from '@/assets/image/talent-competition/bg.png'
-import myWorkButtonUrl from '@/assets/image/talent-competition/my-work-buttom.png'
+import buttonBlueBgUrl from '@/assets/image/common/buttom-bg-5.png'
+import buttonCenterBgUrl from '@/assets/image/common/buttom-bg.png'
+import buttonPurpleBgUrl from '@/assets/image/common/buttom-bg-6.png'
 import pullDownBgUrl from '@/assets/image/talent-competition/pull-down-bg.png'
 import pullDownUrl from '@/assets/image/talent-competition/pull-down.png'
-import returnButtonUrl from '@/assets/image/talent-competition/return-buttom.png'
 import searchBgUrl from '@/assets/image/talent-competition/search-bg.png'
 import searchIconUrl from '@/assets/image/talent-competition/search-icon.png'
-import uploadButtonUrl from '@/assets/image/talent-competition/upload-buttom.png'
 import workBorderUrl from '@/assets/image/talent-competition/work-border-buttom.png'
-import workCoverUrl from '@/assets/image/talent-competition/work-lishi.png'
 import { useActivityStore } from '@/stores/activity'
 import type { WorkGroup, WorkItem, WorkType } from '@/types/work'
+import { getAppErrorMessage, showAppError } from '@/utils/message'
 
 type CategoryFilter = 'all' | WorkType
 type GroupFilter = 'all' | WorkGroup
 
-interface DemoWork {
+interface WorkCard {
   id: string
   type: WorkType
   group: WorkGroup
   title: string
   description: string
+  employeeNo?: string
+  authorName?: string
   voteCount: number
+  coverUrl?: string
+  contentUrl?: string
 }
 
 const categoryOptions: Array<{ label: string; value: CategoryFilter }> = [
   { label: '全部', value: 'all' },
-  { label: 'AI创作', value: 'ai' },
+  { label: '智能创作', value: 'ai' },
   { label: '传统创作', value: 'traditional' },
 ]
 
@@ -40,60 +44,136 @@ const groupOptions: Array<{ label: string; value: GroupFilter }> = [
   { label: '员工组', value: 'employee' },
 ]
 
-const demoWorks: DemoWork[] = [
-  { id: 'demo-1', type: 'traditional', group: 'children', title: '像素音乐家', description: '这是一个关于音乐梦想的作品', voteCount: 9999 },
-  { id: 'demo-2', type: 'ai', group: 'employee', title: 'AI 未来实验室', description: '用 AI 画出心中的未来课堂', voteCount: 8888 },
-  { id: 'demo-3', type: 'traditional', group: 'employee', title: '欢乐研学之旅', description: '记录一次充满灵感的探索', voteCount: 7777 },
-  { id: 'demo-4', type: 'ai', group: 'children', title: '方块小画家', description: '孩子眼中的像素世界', voteCount: 6666 },
-  { id: 'demo-5', type: 'traditional', group: 'children', title: '科学小乐队', description: '在舞台上发光的小小创意', voteCount: 5555 },
-  { id: 'demo-6', type: 'ai', group: 'employee', title: '梦境生成器', description: '把想象变成彩色作品', voteCount: 4444 },
-]
-
 const router = useRouter()
 const activityStore = useActivityStore()
 const searchKeyword = shallowRef('')
 const categoryFilter = shallowRef<CategoryFilter>('all')
 const groupFilter = shallowRef<GroupFilter>('all')
+const isLoading = shallowRef(false)
+const isLoadingMore = shallowRef(false)
+const loadError = shallowRef('')
+const page = shallowRef(1)
+const pageSize = 10
+const hasMore = shallowRef(false)
+const total = shallowRef(0)
+const loadMoreError = shallowRef('')
 
-const works = computed<DemoWork[]>(() => {
-  if (activityStore.works.length === 0) {
-    return demoWorks
+const works = computed<WorkCard[]>(() => activityStore.works.map(toWorkCard))
+const categoryFilterLabel = computed(() =>
+  categoryFilter.value === 'all'
+    ? '作品类别'
+    : categoryOptions.find((item) => item.value === categoryFilter.value)?.label,
+)
+const groupFilterLabel = computed(() =>
+  groupFilter.value === 'all'
+    ? '作品分组'
+    : groupOptions.find((item) => item.value === groupFilter.value)?.label,
+)
+
+onMounted(() => {
+  void loadWorks({ reset: true })
+})
+
+watch([categoryFilter, groupFilter], () => {
+  void loadWorks({ reset: true })
+})
+
+let searchTimer: number | undefined
+watch(searchKeyword, () => {
+  if (searchTimer !== undefined) {
+    window.clearTimeout(searchTimer)
+  }
+  searchTimer = window.setTimeout(() => {
+    void loadWorks({ reset: true })
+  }, 300)
+})
+
+async function loadWorks(options: { reset?: boolean; append?: boolean } = {}) {
+  if (options.append) {
+    if (isLoading.value || isLoadingMore.value || !hasMore.value) {
+      return
+    }
+    isLoadingMore.value = true
+    loadMoreError.value = ''
+  } else {
+    isLoading.value = true
+    loadError.value = ''
+    loadMoreError.value = ''
+    page.value = 1
+    hasMore.value = false
+    total.value = 0
   }
 
-  return activityStore.works.map(toWorkCard)
-})
+  const nextPage = options.append ? page.value + 1 : 1
 
-const filteredWorks = computed(() => {
-  const keyword = searchKeyword.value.trim().toLowerCase()
+  try {
+    const result = await activityStore.loadWorks({
+      page: nextPage,
+      pageSize,
+      type: categoryFilter.value === 'all' ? undefined : categoryFilter.value,
+      group: groupFilter.value === 'all' ? undefined : groupFilter.value,
+      keyword: searchKeyword.value.trim() || undefined,
+      append: options.append,
+    })
+    page.value = result.pagination.page
+    hasMore.value = result.pagination.hasMore
+    total.value = result.pagination.total
+  } catch (error) {
+    const message = getAppErrorMessage(error, '作品加载失败，请稍后重试')
+    if (options.append) {
+      loadMoreError.value = message
+      showAppError(message)
+    } else {
+      loadError.value = message
+      showAppError(loadError.value)
+    }
+  } finally {
+    if (options.append) {
+      isLoadingMore.value = false
+    } else {
+      isLoading.value = false
+    }
+  }
+}
 
-  return works.value.filter((work) => {
-    const matchesKeyword =
-      !keyword ||
-      work.title.toLowerCase().includes(keyword) ||
-      work.description.toLowerCase().includes(keyword)
-    const matchesCategory = categoryFilter.value === 'all' || work.type === categoryFilter.value
-    const matchesGroup = groupFilter.value === 'all' || work.group === groupFilter.value
+function handleListScroll(event: Event) {
+  const target = event.currentTarget
+  if (!(target instanceof HTMLElement)) {
+    return
+  }
 
-    return matchesKeyword && matchesCategory && matchesGroup
-  })
-})
+  const distanceToBottom = target.scrollHeight - target.scrollTop - target.clientHeight
+  if (distanceToBottom <= 80) {
+    void loadWorks({ append: true })
+  }
+}
 
-const visibleWorks = computed(() => filteredWorks.value.slice(0, 6))
+function retryLoadMore() {
+  void loadWorks({ append: true })
+}
 
-function toWorkCard(work: WorkItem): DemoWork {
+function toWorkCard(work: WorkItem): WorkCard {
   return {
     id: work.id,
     type: work.type,
     group: work.group,
     title: work.title,
     description: work.description,
+    employeeNo: work.employeeNo,
+    authorName: work.authorName,
     voteCount: work.voteCount,
+    coverUrl: work.coverUrl,
+    contentUrl: work.contentUrl,
   }
 }
 
-function openWork(work: DemoWork) {
+function workImageSrc(work: WorkCard) {
+  return work.coverUrl || work.contentUrl || ''
+}
+
+function openWork(work: WorkCard) {
   activityStore.selectWorkForDetail(work)
-  void router.push('/works/detail')
+  void router.push(`/works/detail/${work.type}/${work.id}`)
 }
 
 function uploadWork() {
@@ -125,24 +205,11 @@ function goMyWorks() {
 
         <div class="works-home-filters" :style="{ backgroundImage: `url(${pullDownBgUrl})` }">
           <label class="works-home-filter works-home-filter--active">
+            <span class="works-home-filter__label"></span>
           </label>
 
           <label class="works-home-filter">
-            <span class="works-home-filter__label">
-              {{ categoryOptions.find((item) => item.value === categoryFilter)?.label }}
-            </span>
-            <select v-model="categoryFilter" class="works-home-filter__select" aria-label="作品分类">
-              <option v-for="option in categoryOptions" :key="option.value" :value="option.value">
-                {{ option.label }}
-              </option>
-            </select>
-            <img class="works-home-filter__arrow" :src="pullDownUrl" alt="" aria-hidden="true" />
-          </label>
-
-          <label class="works-home-filter">
-            <span class="works-home-filter__label">
-              {{ groupOptions.find((item) => item.value === groupFilter)?.label }}
-            </span>
+            <span class="works-home-filter__label">{{ groupFilterLabel }}</span>
             <select v-model="groupFilter" class="works-home-filter__select" aria-label="作品分组">
               <option v-for="option in groupOptions" :key="option.value" :value="option.value">
                 {{ option.label }}
@@ -150,42 +217,97 @@ function goMyWorks() {
             </select>
             <img class="works-home-filter__arrow" :src="pullDownUrl" alt="" aria-hidden="true" />
           </label>
+
+          <label class="works-home-filter">
+            <span class="works-home-filter__label">{{ categoryFilterLabel }}</span>
+            <select v-model="categoryFilter" class="works-home-filter__select" aria-label="作品类别名称">
+              <option v-for="option in categoryOptions" :key="option.value" :value="option.value">
+                {{ option.label }}
+              </option>
+            </select>
+            <img class="works-home-filter__arrow" :src="pullDownUrl" alt="" aria-hidden="true" />
+          </label>
         </div>
 
-        <div class="works-home-list" aria-live="polite">
-          <button
-            v-for="work in visibleWorks"
-            :key="work.id"
-            class="works-home-card"
-            type="button"
-            :style="{ backgroundImage: `url(${workBorderUrl})` }"
-            :aria-label="`查看作品：${work.title}`"
-            @click="openWork(work)"
-          >
-            <img class="works-home-card__art" :src="workCoverUrl" alt="" aria-hidden="true" />
-            <div class="works-home-card__meta">
-              <h2 class="works-home-card__title">{{ work.title }}</h2>
-              <p class="works-home-card__description">{{ work.description }}</p>
-              <p class="works-home-card__votes">
-                <span>{{ work.voteCount }}</span>
-                票
-              </p>
-            </div>
-          </button>
+        <div class="works-home-list-panel" aria-live="polite" @scroll.passive="handleListScroll">
+          <div class="works-home-list">
+            <button
+              v-for="work in works"
+              :key="work.id"
+              class="works-home-card"
+              type="button"
+              :style="{ backgroundImage: `url(${workBorderUrl})` }"
+              :aria-label="`查看作品：${work.title}`"
+              @click="openWork(work)"
+            >
+              <span class="works-home-card__art-viewport">
+                <img
+                  v-if="workImageSrc(work)"
+                  class="works-home-card__art"
+                  :src="workImageSrc(work)"
+                  :alt="work.title"
+                />
+                <span v-else class="works-home-card__art-empty">暂无图片</span>
+              </span>
+              <div class="works-home-card__meta">
+                <h2 class="works-home-card__title">{{ work.title }}</h2>
+                <p class="works-home-card__description">{{ work.description }}</p>
+                <p class="works-home-card__votes" :aria-label="`${work.voteCount}票`">
+                  <span class="works-home-card__votes-count">{{ work.voteCount }}</span>
+                  <span class="works-home-card__votes-unit">票</span>
+                </p>
+              </div>
+            </button>
+
+            <button
+              v-if="loadMoreError"
+              class="works-home-list-status works-home-list-status--button"
+              type="button"
+              @click="retryLoadMore"
+            >
+              加载失败，点击重试
+            </button>
+            <p v-else-if="isLoadingMore" class="works-home-list-status">更多作品加载中...</p>
+            <p v-else-if="works.length > 0 && !hasMore" class="works-home-list-status">
+              已展示全部 {{ total }} 个作品
+            </p>
+          </div>
         </div>
 
-        <p v-if="visibleWorks.length === 0" class="works-home-empty">暂无匹配作品</p>
+        <p v-if="isLoading" class="works-home-empty">作品加载中...</p>
+        <p v-else-if="loadError" class="works-home-empty works-home-empty--error">{{ loadError }}</p>
+        <p v-else-if="works.length === 0" class="works-home-empty">
+          暂无已公开作品，刚提交的作品可在“我的作品”查看审核进度
+        </p>
       </section>
 
       <footer class="works-home-footer" aria-label="才艺大赛操作">
-        <button class="works-home-footer__button" type="button" aria-label="返回首页" @click="goHome">
-          <img :src="returnButtonUrl" alt="" aria-hidden="true" />
+        <button
+          class="works-home-footer__button works-home-footer__button--home"
+          type="button"
+          aria-label="返回首页"
+          @click="goHome"
+        >
+          <span class="works-home-footer__bg" :style="{ backgroundImage: `url(${buttonBlueBgUrl})` }" />
+          <span class="works-home-footer__text">返回首页</span>
         </button>
-        <button class="works-home-footer__upload" type="button" aria-label="上传作品" @click="uploadWork">
-          <img :src="uploadButtonUrl" alt="" aria-hidden="true" />
+        <button
+          class="works-home-footer__button works-home-footer__button--upload"
+          type="button"
+          aria-label="上传作品"
+          @click="uploadWork"
+        >
+          <span class="works-home-footer__bg" :style="{ backgroundImage: `url(${buttonCenterBgUrl})` }" />
+          <span class="works-home-footer__text">上传作品</span>
         </button>
-        <button class="works-home-footer__button" type="button" aria-label="我的作品" @click="goMyWorks">
-          <img :src="myWorkButtonUrl" alt="" aria-hidden="true" />
+        <button
+          class="works-home-footer__button works-home-footer__button--mine"
+          type="button"
+          aria-label="我的作品"
+          @click="goMyWorks"
+        >
+          <span class="works-home-footer__bg" :style="{ backgroundImage: `url(${buttonPurpleBgUrl})` }" />
+          <span class="works-home-footer__text">我的作品</span>
         </button>
       </footer>
     </section>
@@ -237,6 +359,9 @@ function goMyWorks() {
   align-content: start;
   justify-items: center;
   gap: clamp(12px, 2.3vw, 22px);
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   padding: clamp(28px, 5.2vw, 50px) clamp(30px, 7.8vw, 74px) 0;
 }
 
@@ -306,13 +431,17 @@ function goMyWorks() {
   place-items: center;
   height: 70%;
   color: #071962;
-  font-size: clamp(19px, 3.5vw, 34px);
   font-weight: 900;
 }
 
 .works-home-filter--active {
   color: #ffffff;
   text-shadow: 0 2px 0 #071962;
+}
+
+.works-home-filter__label {
+  font-size: clamp(17px, 3vw, 30px);
+  line-height: 1;
 }
 
 .works-home-filter__select {
@@ -330,18 +459,47 @@ function goMyWorks() {
   width: min(9%, 26px);
 }
 
+.works-home-list-panel {
+  width: 100%;
+  max-height: clamp(520px, 50dvh, 720px);
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: clamp(4px, 1vw, 10px);
+  scrollbar-color: rgba(255, 255, 255, 0.78) rgba(7, 25, 98, 0.25);
+  scrollbar-width: thin;
+}
+
+.works-home-list-panel::-webkit-scrollbar {
+  width: clamp(4px, 0.9vw, 8px);
+}
+
+.works-home-list-panel::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.78);
+  border-radius: 999px;
+}
+
+.works-home-list-panel::-webkit-scrollbar-track {
+  background: rgba(7, 25, 98, 0.25);
+  border-radius: 999px;
+}
+
 .works-home-list {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
   gap: clamp(18px, 3.4vw, 32px) clamp(18px, 3.7vw, 36px);
   width: 100%;
+  min-width: 0;
 }
 
 .works-home-card {
   position: relative;
   display: block;
   width: 100%;
+  height: auto;
   aspect-ratio: 392 / 322;
+  padding: 0;
   overflow: hidden;
   cursor: pointer;
   background-color: transparent;
@@ -362,24 +520,43 @@ function goMyWorks() {
   filter: brightness(1.04) drop-shadow(0 8px 14px rgba(0, 68, 255, 0.18));
 }
 
-.works-home-card__art {
+.works-home-card__art-viewport {
   position: absolute;
   top: 3.1%;
   left: 3.45%;
   z-index: 1;
-  display: block;
+  display: grid;
+  place-items: center;
   width: 93.1%;
-  height: auto;
+  height: 61%;
+  overflow: hidden;
+  color: #1265ff;
+  font-size: clamp(16px, 3.2vw, 30px);
+  font-weight: 900;
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.66), rgba(104, 223, 255, 0.2)),
+    rgba(255, 255, 255, 0.38);
+  border-radius: clamp(8px, 1.5vw, 14px);
+  pointer-events: none;
+}
+
+.works-home-card__art {
+  display: block;
+  width: 100%;
+  height: 100%;
   object-fit: contain;
   object-position: center;
-  pointer-events: none;
   user-select: none;
   -webkit-user-drag: none;
 }
 
+.works-home-card__art-empty {
+  text-shadow: 0 2px 0 rgba(255, 255, 255, 0.76);
+}
+
 .works-home-card__meta {
   position: absolute;
-  top: 65%;
+  top: 70%;
   right: 7.6%;
   bottom: 7%;
   left: 8.2%;
@@ -389,7 +566,7 @@ function goMyWorks() {
   grid-template-rows: auto auto;
   align-content: start;
   align-items: start;
-  row-gap: 0.18em;
+  row-gap: 0.1em;
   text-align: left;
   pointer-events: none;
 }
@@ -398,10 +575,12 @@ function goMyWorks() {
   grid-column: 1;
   margin: 0;
   overflow: hidden;
-  color: #071962;
-  font-size: clamp(12px, 2.55vw, 24px);
-  font-weight: 900;
-  line-height: 1.08;
+  color: #001b65;
+  font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+  font-size: clamp(13px, 2.75vw, 26px);
+  font-weight: 950;
+  line-height: 1.02;
+  letter-spacing: -0.05em;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -410,10 +589,12 @@ function goMyWorks() {
   grid-column: 1 / 3;
   margin: 0;
   overflow: hidden;
-  color: #071962;
-  font-size: clamp(9px, 1.85vw, 17px);
+  color: #001b65;
+  font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+  font-size: clamp(10px, 2.05vw, 19px);
   font-weight: 700;
-  line-height: 1.22;
+  line-height: 1.18;
+  letter-spacing: -0.04em;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -422,39 +603,85 @@ function goMyWorks() {
   grid-column: 2;
   grid-row: 1;
   align-self: start;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.08em;
   margin: 0 0 0 0.5em;
-  color: #071962;
-  font-size: clamp(9px, 1.65vw, 16px);
+  color: #001b65;
+  font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+  font-size: clamp(9px, 1.55vw, 15px);
   font-weight: 900;
   line-height: 1;
   white-space: nowrap;
 }
 
-.works-home-card__votes span {
-  color: #f28c00;
-  font-size: clamp(13px, 2.55vw, 24px);
+.works-home-card__votes-count {
+  color: #ff8500;
+  font-size: clamp(16px, 2.8vw, 27px);
+  font-weight: 950;
+  letter-spacing: -0.04em;
+  margin-right: 5px;
+}
+
+.works-home-card__votes-unit {
+  color: #001b65;
+  font-size: clamp(12px, 1.45vw, 14px);
+  font-weight: 900;
 }
 
 .works-home-empty {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
   margin: clamp(28px, 5vw, 48px) 0 0;
   color: #ffffff;
   font-size: clamp(20px, 4vw, 38px);
   font-weight: 900;
+  line-height: 1.25;
+  text-align: center;
+  overflow-wrap: anywhere;
   text-shadow: 0 3px 0 #071962;
+}
+
+.works-home-empty--error {
+  color: #ffeb3b;
+}
+
+.works-home-list-status {
+  grid-column: 1 / -1;
+  width: 100%;
+  margin: 0;
+  padding: clamp(8px, 1.6vw, 15px);
+  color: #ffffff;
+  font-size: clamp(16px, 3vw, 28px);
+  font-weight: 900;
+  line-height: 1.2;
+  text-align: center;
+  text-shadow: 0 3px 0 #071962;
+}
+
+.works-home-list-status--button {
+  cursor: pointer;
+  background: rgba(7, 25, 98, 0.35);
+  border: 2px solid rgba(255, 255, 255, 0.78);
+  border-radius: 999px;
 }
 
 .works-home-footer {
   position: relative;
   z-index: 3;
   display: grid;
-  grid-template-columns: 1fr 1.28fr 1fr;
+  grid-template-columns: 1fr 1.42fr 1fr;
   align-items: end;
-  gap: clamp(18px, 3.2vw, 30px);
+  gap: clamp(16px, 3vw, 28px);
   padding: 0 clamp(36px, 7.1vw, 67px) clamp(35px, 6vw, 58px);
 }
 
-.works-home-footer__button,
-.works-home-footer__upload {
+.works-home-footer__button {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 254 / 104;
   padding: 0;
   cursor: pointer;
   background: transparent;
@@ -464,28 +691,53 @@ function goMyWorks() {
     transform 180ms ease;
 }
 
-.works-home-footer__button:active,
-.works-home-footer__upload:active {
+.works-home-footer__button--upload {
+  aspect-ratio: 390 / 120;
+  transform: translateY(2%);
+}
+
+.works-home-footer__button:active {
   transform: translateY(2px) scale(0.99);
 }
 
-.works-home-footer__button:hover,
-.works-home-footer__upload:hover {
+.works-home-footer__button--upload:active {
+  transform: translateY(4%) scale(0.99);
+}
+
+.works-home-footer__button:hover {
   filter: brightness(1.04) drop-shadow(0 8px 14px rgba(0, 68, 255, 0.2));
 }
 
-.works-home-footer__button img,
-.works-home-footer__upload img {
+.works-home-footer__bg {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
-  height: auto;
-  user-select: none;
-  -webkit-user-drag: none;
+  height: 100%;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+}
+
+.works-home-footer__text {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #071962;
+  font-size: clamp(18px, 3.8vw, 34px);
+  font-weight: 900;
+  text-shadow: 0 2px 0 rgba(255, 255, 255, 0.35);
+}
+
+.works-home-footer__button--upload .works-home-footer__text {
+  color: #071962;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
 }
 
 @media (min-aspect-ratio: 3 / 4) {
   .works-home-stage {
-    --stage-width: min(calc(100dvh * 941 / 1670), 941px);
+    --stage-width: min(calc(100dvh * 941 / 1672), 941px);
   }
 }
 
@@ -497,6 +749,10 @@ function goMyWorks() {
 
   .works-home-list {
     gap: clamp(12px, 2.4vw, 22px);
+  }
+
+  .works-home-list-panel {
+    max-height: 48dvh;
   }
 
   .works-home-footer {

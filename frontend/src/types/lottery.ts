@@ -22,9 +22,21 @@ export interface LotteryRecord {
   drawnAt?: string
 }
 
+export interface PrizeClaimRecord {
+  id: string
+  prize: Prize
+  claimType?: PrizeClaimType
+  claimStatus?: string
+  claimedAt?: string
+}
+
 export interface PrizeClaimFormData {
   claimType: PrizeClaimType
   receiverName: string
   receiverPhone: string
   receiverAddress?: string
+  pickupName?: string
+  pickupPhone?: string
+  pickupEmployeeNo?: string
+  pickupRemark?: string
 }

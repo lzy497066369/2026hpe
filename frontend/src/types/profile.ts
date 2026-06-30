@@ -9,3 +9,9 @@ export interface ProfileSummary {
   workCount: number
   prizeCount: number
 }
+
+export interface UpdateProfilePayload {
+  name?: string
+  phone?: string
+  address?: string
+}

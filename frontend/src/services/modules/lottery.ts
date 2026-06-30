@@ -1,4 +1,9 @@
-import type { LotteryQualification, LotteryRecord, PrizeClaimFormData } from '@/types/lottery'
+import type {
+  LotteryQualification,
+  LotteryRecord,
+  PrizeClaimFormData,
+  PrizeClaimRecord,
+} from '@/types/lottery'
 
 import { request } from '../http/client'
 
@@ -17,4 +22,8 @@ export function submitPrizeClaim(recordId: string, payload: PrizeClaimFormData) 
     method: 'POST',
     body: JSON.stringify(payload),
   })
+}
+
+export function getMyPrizes() {
+  return request<PrizeClaimRecord[]>('/api/v1/lottery/prizes/mine')
 }

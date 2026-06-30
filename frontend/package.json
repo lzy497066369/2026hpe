@@ -6,19 +6,22 @@
   "scripts": {
     "assets:psd": "C:/Users/49706/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/python.exe scripts/export_psd_assets.py",
     "dev": "vite --host 0.0.0.0",
-    "dev:flow": "vite --host 0.0.0.0 --mode flow",
+    "dev:test": "vite --host 0.0.0.0 --mode test",
     "build": "vue-tsc --noEmit && vite build",
+    "upload": "node scripts/upload.mjs",
     "preview": "vite preview --host 0.0.0.0",
     "typecheck": "vue-tsc --noEmit"
   },
   "dependencies": {
     "pinia": "^2.3.1",
+    "three": "^0.184.0",
     "vant": "^4.9.20",
     "vue": "^3.5.13",
     "vue-router": "^4.5.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.7",
+    "@types/three": "^0.184.1",
     "@vitejs/plugin-vue": "^5.2.4",
     "typescript": "^5.7.3",
     "vite": "^6.0.11",

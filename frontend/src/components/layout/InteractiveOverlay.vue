@@ -7,6 +7,7 @@
 <style scoped>
 .interactive-overlay {
   position: fixed;
+  display: none;
   right: 12px;
   bottom: calc(70px + env(safe-area-inset-bottom));
   left: 12px;
@@ -59,6 +60,12 @@
   background: #ffd94a;
   border: 2px solid #10213f;
   border-radius: 8px;
+}
+
+:deep(.overlay-button:disabled) {
+  cursor: not-allowed;
+  filter: grayscale(0.75);
+  opacity: 0.58;
 }
 
 :deep(.overlay-note) {

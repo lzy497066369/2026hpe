@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import DesignScreenPage from '@/components/layout/DesignScreenPage.vue'
-import { worksHomeActions } from '@/constants/navigationFlow'
+import WorksHomePage from './WorksHomePage.vue'
 </script>
 
 <template>
-  <DesignScreenPage title="作品列表页" image="works-home.png" :actions="worksHomeActions" />
+  <WorksHomePage />
 </template>

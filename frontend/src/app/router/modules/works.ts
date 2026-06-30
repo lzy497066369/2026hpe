@@ -23,7 +23,7 @@ export const worksRoutes: RouteRecordRaw[] = [
     path: '/works/submit/ai',
     name: 'work-submit-ai',
     component: () => import('@/pages/works/WorkSubmitAiPage.vue'),
-    meta: { title: '上传作品（AI）', requiresAuth: true },
+    meta: { title: '上传作品（智能创作）', requiresAuth: true },
   },
   {
     path: '/works/detail',
@@ -33,7 +33,15 @@ export const worksRoutes: RouteRecordRaw[] = [
   },
   {
     path: '/works/detail/:workType/:workId',
-    redirect: '/works/detail',
+    name: 'work-detail-by-id',
+    component: () => import('@/pages/works/WorkDetailPage.vue'),
+    meta: { title: '作品详情' },
+  },
+  {
+    path: '/works/edit/:workType/:workId',
+    name: 'work-edit',
+    component: () => import('@/pages/works/WorkEditPage.vue'),
+    meta: { title: '编辑作品信息', requiresAuth: true },
   },
   {
     path: '/works/mine',

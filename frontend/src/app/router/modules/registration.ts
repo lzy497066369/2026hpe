@@ -17,6 +17,6 @@ export const registrationRoutes: RouteRecordRaw[] = [
     path: '/registration/more-available',
     name: 'registration-more-available',
     component: () => import('@/pages/registration/MoreAvailablePage.vue'),
-    meta: { title: '申请更多报名名额' },
+    meta: { title: '申请更多报名名额', requiresAuth: true },
   },
 ]

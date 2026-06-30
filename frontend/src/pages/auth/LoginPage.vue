@@ -1,21 +1,28 @@
 <script setup lang="ts">
+import buttonBgUrl from '@/assets/image/common/buttom-bg.png'
+import fieldBgUrl from '@/assets/image/common/info-item-bg.png'
+import loginBgUrl from '@/assets/image/common/login_bg.png'
+import emailIconUrl from '@/assets/image/icon/email.png'
+import employeeIconUrl from '@/assets/image/icon/id.png'
+import nicknameIconUrl from '@/assets/image/icon/nickname.png'
+import ruleIconUrl from '@/assets/image/icon/rule.png'
 import logoUrl from '@/assets/image/logo.png'
-import loginBgUrl from '@/assets/image/login/bg.png'
-import emailInputBgUrl from '@/assets/image/login/email-Input-bg.png'
-import employeeInputBgUrl from '@/assets/image/login/employeeidinputbg.png'
-import loginButtonUrl from '@/assets/image/login/login-buttom.png'
-import nicknameInputBgUrl from '@/assets/image/login/nicakname-Input-bg.png'
-import { computed } from 'vue'
+import { computed, shallowRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import EntryRulesScene from '@/components/business/registration/EntryRulesScene.vue'
 import DesignScreenPage from '@/components/layout/DesignScreenPage.vue'
 import { contactOrganizerActions, loginActions } from '@/constants/navigationFlow'
+import { login as loginRequest } from '@/services/modules/auth'
 import { useActivityStore } from '@/stores/activity'
+import { useAuthStore } from '@/stores/auth'
+import { getAppErrorMessage, showAppError } from '@/utils/message'
 
 const route = useRoute()
 const router = useRouter()
 const activityStore = useActivityStore()
+const authStore = useAuthStore()
+const isSubmitting = shallowRef(false)
 
 const dialogImage = computed(() => {
   if (route.query.dialog === 'contact') {
@@ -35,15 +42,56 @@ const dialogActions = computed(() => {
 
 const isRulesMode = computed(() => route.query.dialog === 'rules')
 const isContactMode = computed(() => route.query.dialog === 'contact')
-const loginTarget = loginActions[0]?.to ?? '/home'
+const loginTarget = computed(() => {
+  const redirect = Array.isArray(route.query.redirect) ? route.query.redirect[0] : route.query.redirect
+  if (isSafeRedirectPath(redirect)) {
+    return redirect
+  }
 
-function submitLogin() {
-  activityStore.login(activityStore.loginForm)
-  void router.push(loginTarget)
+  return loginActions[0]?.to ?? '/home'
+})
+
+const rulesTarget = computed(() => ({
+  path: '/rules',
+  query: {
+    redirect: loginTarget.value,
+  },
+}))
+
+async function submitLogin() {
+  const employeeNo = activityStore.loginForm.employeeNo.trim()
+  const email = activityStore.loginForm.email.trim()
+  const nickname = activityStore.loginForm.nickname.trim()
+
+  isSubmitting.value = true
+
+  try {
+    const response = await loginRequest({
+      employeeNo,
+      email,
+      nickname,
+    })
+
+    authStore.setSession(response.data.token, response.data.user)
+    activityStore.login({
+      employeeNo: response.data.user.employeeNo || employeeNo,
+      email,
+      nickname: response.data.user.nickname || nickname,
+    })
+    await router.replace(rulesTarget.value)
+  } catch (error) {
+    showAppError(getAppErrorMessage(error, '登录失败，请稍后重试'))
+  } finally {
+    isSubmitting.value = false
+  }
 }
 
 function openRules() {
   void router.push('/login?dialog=rules')
+}
+
+function isSafeRedirectPath(path: unknown): path is string {
+  return typeof path === 'string' && path.startsWith('/') && !path.startsWith('//') && path !== '/login' && path !== '/rules'
 }
 </script>
 
@@ -66,25 +114,29 @@ function openRules() {
       <form class="login-form" @submit.prevent="submitLogin">
         <label
           class="login-form__field"
-          :style="{ backgroundImage: `url(${employeeInputBgUrl})` }"
+          :style="{ backgroundImage: `url(${fieldBgUrl})` }"
         >
+          <img class="login-form__icon" :src="employeeIconUrl" alt="" aria-hidden="true" />
           <span class="login-form__label">员工工号</span>
           <input
             v-model="activityStore.loginForm.employeeNo"
             class="login-form__input"
             autocomplete="username"
+            name="employeeNo"
             placeholder="请输入员工工号"
             required
           />
         </label>
 
-        <label class="login-form__field" :style="{ backgroundImage: `url(${emailInputBgUrl})` }">
+        <label class="login-form__field" :style="{ backgroundImage: `url(${fieldBgUrl})` }">
+          <img class="login-form__icon" :src="emailIconUrl" alt="" aria-hidden="true" />
           <span class="login-form__label">邮箱</span>
           <input
             v-model="activityStore.loginForm.email"
             class="login-form__input"
             autocomplete="email"
             inputmode="email"
+            name="email"
             placeholder="请输入邮箱"
             required
             type="email"
@@ -93,25 +145,33 @@ function openRules() {
 
         <label
           class="login-form__field"
-          :style="{ backgroundImage: `url(${nicknameInputBgUrl})` }"
+          :style="{ backgroundImage: `url(${fieldBgUrl})` }"
         >
+          <img class="login-form__icon" :src="nicknameIconUrl" alt="" aria-hidden="true" />
           <span class="login-form__label">昵称</span>
           <input
             v-model="activityStore.loginForm.nickname"
             class="login-form__input"
             autocomplete="nickname"
+            name="nickname"
             placeholder="请输入昵称"
           />
         </label>
 
-        <button class="login-form__rules" type="button" @click="openRules">规则</button>
+        <button class="login-form__rules" type="button" @click="openRules">
+          <img class="login-form__rules-icon" :src="ruleIconUrl" alt="" aria-hidden="true" />
+          <span>规则</span>
+        </button>
         <button
           class="login-form__submit"
           type="submit"
-          :style="{ backgroundImage: `url(${loginButtonUrl})` }"
+          :style="{ backgroundImage: `url(${buttonBgUrl})` }"
           aria-label="登录"
-        />
-    </form>
+          :disabled="isSubmitting"
+        >
+          <span class="login-form__submit-text">{{ isSubmitting ? '登录中' : '登 录' }}</span>
+        </button>
+      </form>
     </section>
   </main>
 </template>
@@ -129,8 +189,6 @@ function openRules() {
   --stage-width: min(100vw, 941px);
 
   position: relative;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
   width: var(--stage-width);
   height: 100dvh;
   margin: 0 auto;
@@ -141,38 +199,52 @@ function openRules() {
 }
 
 .login-stage__header {
+  position: relative;
+  z-index: 2;
   display: flex;
   align-items: flex-start;
-  padding: clamp(26px, 4.8vw, 45px) clamp(24px, 4.6vw, 43px);
+  padding: clamp(27px, 5.4vw, 51px) clamp(34px, 5.4vw, 51px);
 }
 
 .login-stage__logo {
   display: block;
-  width: clamp(116px, 18.3vw, 172px);
+  width: clamp(100px, 20.8vw, 196px);
   height: auto;
   user-select: none;
   -webkit-user-drag: none;
 }
 
 .login-form {
-  position: relative;
+  position: absolute;
+  top: min(43.3dvh, calc(var(--stage-width) * 0.77));
+  left: 50%;
   z-index: 2;
   display: grid;
-  align-content: center;
   justify-items: center;
-  align-self: stretch;
-  gap: clamp(12px, 2.35vw, 27px);
-  padding: min(24dvh, 238px) clamp(24px, 8vw, 190px) min(16dvh, 150px);
+  width: min(calc(var(--stage-width) * 0.7), 548px);
+  gap: clamp(13px, 2.4vw, 23px);
+  transform: translateX(-50%);
 }
 
 .login-form__field {
+  position: relative;
   display: flex;
   align-items: center;
-  width: min(100%, calc(var(--stage-width) * 0.7), 562px);
+  width: 100%;
   aspect-ratio: 562 / 99;
   background-position: center;
   background-repeat: no-repeat;
   background-size: 100% 100%;
+}
+
+.login-form__icon {
+  position: absolute;
+  left: 5.4%;
+  width: clamp(24px, 4.2vw, 40px);
+  height: clamp(24px, 4.2vw, 40px);
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
 }
 
 .login-form__label {
@@ -190,9 +262,9 @@ function openRules() {
 .login-form__input {
   width: 100%;
   height: 100%;
-  padding: 0 7% 0 19%;
+  padding: 0 7% 0 18.4%;
   color: #1d2b3f;
-  font-size: clamp(16px, 2.8vw, 32px);
+  font-size: clamp(16px, 3vw, 28px);
   font-weight: 700;
   letter-spacing: 0;
   background: transparent;
@@ -201,15 +273,19 @@ function openRules() {
 }
 
 .login-form__input::placeholder {
-  color: #263247;
+  color: #242b36;
   opacity: 1;
 }
 
 .login-form__rules {
-  min-height: clamp(30px, 5vw, 56px);
-  padding: 0 clamp(18px, 4vw, 32px);
+  display: inline-flex;
+  gap: clamp(8px, 1.6vw, 15px);
+  align-items: center;
+  justify-content: center;
+  min-height: clamp(28px, 4.6vw, 43px);
+  padding: 0 clamp(10px, 2vw, 19px);
   color: #064cff;
-  font-size: clamp(20px, 3.7vw, 43px);
+  font-size: clamp(21px, 4.1vw, 39px);
   font-weight: 900;
   line-height: 1;
   letter-spacing: 0;
@@ -219,15 +295,61 @@ function openRules() {
   border: 0;
 }
 
+.login-form__rules-icon {
+  width: clamp(22px, 3.9vw, 37px);
+  height: clamp(22px, 3.9vw, 37px);
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
 .login-form__submit {
-  width: min(100%, calc(var(--stage-width) * 0.7), 525px);
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
   aspect-ratio: 525 / 106;
+  color: #ffffff;
+  font-size: clamp(30px, 5.8vw, 55px);
+  font-weight: 900;
+  letter-spacing: 0.08em;
   cursor: pointer;
   background-color: transparent;
   background-position: center;
   background-repeat: no-repeat;
   background-size: 100% 100%;
   border: 0;
+  text-shadow:
+    0 4px 0 #000000,
+    -2px 0 0 #000000,
+    2px 0 0 #000000,
+    0 -2px 0 #000000;
+  transition:
+    filter 180ms ease,
+    transform 180ms ease;
+}
+
+.login-form__submit-text {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: block;
+  transform: translate(-50%, -55%);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.login-form__submit:disabled {
+  cursor: progress;
+  opacity: 0.8;
+}
+
+.login-form__submit:active {
+  transform: translateY(2px) scale(0.99);
+}
+
+.login-form__submit:hover {
+  filter: brightness(1.04) drop-shadow(0 8px 14px rgba(0, 68, 255, 0.22));
 }
 
 @media (min-aspect-ratio: 3 / 4) {
@@ -238,9 +360,9 @@ function openRules() {
 
 @media (max-height: 720px) {
   .login-form {
-    gap: clamp(9px, 1.8vw, 18px);
-    padding-top: min(19dvh, 136px);
-    padding-bottom: min(11dvh, 80px);
+    top: 41.2dvh;
+    gap: clamp(8px, 1.5vw, 14px);
+    width: min(calc(var(--stage-width) * 0.7), 518px);
   }
 }
 </style>
