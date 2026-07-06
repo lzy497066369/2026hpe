@@ -389,7 +389,7 @@
 | `pageSize` | number | 否 | 每页数量，默认 `10` |
 | `group` | string | 否 | `children`、`employee` |
 | `type` | string | 否 | `traditional`、`ai` |
-| `keyword` | string | 否 | 作品名、员工号、昵称等关键字 |
+| `keyword` | string | 否 | 作品 ID 序号，支持 `2`、`002`、`#002` |
 | `sort` | string | 否 | 默认 `vote_desc`，按票数倒序 |
 
 响应 `data`：
@@ -490,13 +490,12 @@
 
 接口：`GET /api/v1/lottery/qualification`  
 鉴权：是  
-说明：获取当前用户抽奖资格和剩余次数。
+说明：获取当前用户抽奖资格和剩余次数。抽奖资格由后台手动发布。
 
 响应 `data`：`LotteryQualification`
 
 业务规则：
 
-- 抽奖中心于 `7月9日活动结束后` 开放，具体时间应配置化。
 - `手有余香奖`：给别人投过票可参与抽奖，奖品数量 `10`。
 - `逐梦乐园奖`：上传过作品、玩过游戏、给别人投过票可参与抽奖，奖品数量 `3`。
 - 资格、次数、是否已用完都以后端返回为准。
@@ -505,10 +504,7 @@
 
 | 值 | 说明 |
 | --- | --- |
-| `lottery_not_open` | 抽奖未开放 |
-| `not_voted` | 未给别人投票 |
-| `not_uploaded_work` | 未上传作品 |
-| `not_played_game` | 未参与游戏 |
+| `qualification_not_published` | 抽奖资格暂未发布 |
 | `chance_used_up` | 抽奖次数已用完 |
 
 ### 4.8 发起抽奖
@@ -529,7 +525,6 @@
 
 | code | message |
 | --- | --- |
-| `400501` | 抽奖未开放 |
 | `400502` | 暂无抽奖资格 |
 | `400503` | 抽奖次数不足 |
 | `400504` | 奖品库存不足 |
@@ -790,7 +785,14 @@
     },
     "claimType": "shipping",
     "claimStatus": "submitted",
-    "claimedAt": "2026-07-10T10:00:00+08:00"
+    "claimedAt": "2026-07-10T10:00:00+08:00",
+    "receiverName": "张三",
+    "receiverPhone": "13800000000",
+    "receiverAddress": "上海市",
+    "pickupName": "",
+    "pickupPhone": "",
+    "pickupEmployeeNo": "",
+    "pickupRemark": ""
   }
 ]
 ```
@@ -909,12 +911,14 @@
 
 | 字段 | 说明 |
 | --- | --- |
-| `name` | 姓名 |
+| `name` | Preferred Name |
+| `preferredName` | Preferred Name，当前与 `name` 一致 |
 | `employeeNo` | 员工号 |
 | `email` | 邮箱 |
 | `nickname` | 昵称 |
 | `phone` | 电话 |
-| `address` | 地址 |
+| `address` | 工作城市 |
+| `workAddressCode` | 工作地址代码 |
 
 ### 6.2 员工作品信息
 

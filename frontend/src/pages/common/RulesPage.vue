@@ -13,6 +13,10 @@ const confirmTo = computed(() => {
 
   return '/home'
 })
+const contentMode = computed(() => {
+  const source = Array.isArray(route.query.source) ? route.query.source[0] : route.query.source
+  return source === 'lottery' ? 'lottery' : 'full'
+})
 
 function isSafeRedirectPath(path: unknown): path is string {
   return typeof path === 'string' && path.startsWith('/') && !path.startsWith('//') && path !== '/login' && path !== '/rules'
@@ -20,5 +24,5 @@ function isSafeRedirectPath(path: unknown): path is string {
 </script>
 
 <template>
-  <EntryRulesScene :confirm-to="confirmTo" />
+  <EntryRulesScene :confirm-to="confirmTo" confirm-mode="smart-back" :content-mode="contentMode" />
 </template>

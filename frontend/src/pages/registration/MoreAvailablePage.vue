@@ -2,7 +2,7 @@
 import logoUrl from '@/assets/image/logo.png'
 import ruleBgUrl from '@/assets/image/common/login_bg.png'
 import approvedIconUrl from '@/assets/image/more-available/through-ok.png'
-import checkStatusButtonUrl from '@/assets/image/common/buttom-bg-3.png'
+import checkStatusButtonUrl from '@/assets/image/common/buttom-bg-6.png'
 import submitButtonUrl from '@/assets/image/common/buttom-bg-2.png'
 import dialogConfirmButtonUrl from '@/assets/image/common/buttom-bg.png'
 import materialDividerUrl from '@/assets/image/common/br.png'
@@ -16,30 +16,37 @@ import materialTwoUrl from '@/assets/image/more-available/upload-but-2.png'
 import materialTitleUrl from '@/assets/image/more-available/titile.png'
 import uploadMaterialsBgUrl from '@/assets/image/common/more-avabils.png'
 import popUpBgUrl from '@/assets/image/common/pop-up-bg.png'
-import returnButtonUrl from '@/assets/image/common/buttom-bg-4.png'
+import returnButtonUrl from '@/assets/image/common/buttom-bg-5.png'
 import submitSuccessIconUrl from '@/assets/image/more-available/submit-ok.png'
 import underReviewIconUrl from '@/assets/image/more-available/Under-ok.png'
 import { computed, onMounted, shallowRef, useTemplateRef } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 
+import { useStableInputFocus } from '@/composables/useStableInputFocus'
 import { useLocalUpload } from '@/composables/useLocalUpload'
+import { useStableViewport } from '@/composables/useStableViewport'
 import { useActivityStore } from '@/stores/activity'
 import { useAuthStore } from '@/stores/auth'
 import { getAppErrorMessage, showAppError } from '@/utils/message'
+import { goBack as navigateBack } from '@/utils/navigation'
 
 type DialogType = 'submit-success' | 'under-review' | 'approved'
 type MaterialSlot = 'one' | 'two'
 
 const router = useRouter()
-const route = useRoute()
 const activityStore = useActivityStore()
 const authStore = useAuthStore()
+const pageRef = useTemplateRef<HTMLElement>('page')
 const activeDialog = shallowRef<DialogType | null>(null)
 const formError = shallowRef('')
 const isSubmitting = shallowRef(false)
 const isCheckingStatus = shallowRef(false)
 const materialOneInput = useTemplateRef<HTMLInputElement>('materialOneInput')
 const materialTwoInput = useTemplateRef<HTMLInputElement>('materialTwoInput')
+const { isCompactHeight, viewportStyle } = useStableViewport()
+
+useStableInputFocus(pageRef)
+
 const materialOneUpload = useLocalUpload({
   usageType: 'registration_material',
   accept: ['image/*'],
@@ -65,6 +72,8 @@ const materialTwoPreviewUrl = computed(() => materialTwoUpload.previewUrl.value)
 const materialFileName = computed(() =>
   [materialOneFileName.value, materialTwoFileName.value].filter(Boolean).join('、'),
 )
+const materialUploads = computed(() => [materialOneUpload, materialTwoUpload])
+const hasSubmittableMaterial = computed(() => materialUploads.value.some((item) => item.canSubmit.value))
 const uploadError = computed(
   () =>
     formError.value ||
@@ -76,8 +85,8 @@ const materialUploadStatus = computed(() => {
     return '材料上传中，请稍候'
   }
 
-  if (materialOneUpload.canSubmit.value && materialTwoUpload.canSubmit.value) {
-    return '两份材料已上传，点击提交后进入审核'
+  if (hasSubmittableMaterial.value) {
+    return '材料已上传，点击提交后进入审核'
   }
 
   return ''
@@ -118,16 +127,19 @@ async function submitMaterials() {
     return
   }
 
-  if (!materialOneUpload.canSubmit.value || !materialTwoUpload.canSubmit.value) {
-    formError.value = '请先上传材料1和材料2'
+  if (!hasSubmittableMaterial.value) {
+    formError.value = '请至少上传一份材料'
     showAppError(formError.value)
     return
   }
 
-  const materialOneRecord = materialOneUpload.markCommitted()
-  const materialTwoRecord = materialTwoUpload.markCommitted()
-  if (!materialOneRecord || !materialTwoRecord) {
-    formError.value = '请先上传材料1和材料2'
+  const materialRecords = materialUploads.value
+    .filter((item) => item.canSubmit.value)
+    .map((item) => item.markCommitted())
+    .filter((item) => item !== null)
+
+  if (materialRecords.length === 0) {
+    formError.value = '请至少上传一份材料'
     showAppError(formError.value)
     return
   }
@@ -142,8 +154,8 @@ async function submitMaterials() {
       email: activityStore.loginForm.email,
       childrenCount: activityStore.registrationForm.childrenCount,
       materialFileName: materialFileName.value,
-      materialFile: materialOneRecord,
-      materialFiles: [materialOneRecord, materialTwoRecord],
+      materialFile: materialRecords[0] ?? null,
+      materialFiles: materialRecords,
     })
     activeDialog.value = 'submit-success'
   } catch (error) {
@@ -163,7 +175,7 @@ async function checkStatus() {
   formError.value = ''
 
   try {
-    const status = await activityStore.loadRegistrationStatus()
+    const status = await activityStore.loadRegistrationStatus({ applicationType: 'extra_quota' })
     activeDialog.value = status.auditStatus === 'approved' ? 'approved' : 'under-review'
   } catch (error) {
     formError.value = getAppErrorMessage(error, '查询审核状态失败，请稍后重试')
@@ -174,18 +186,7 @@ async function checkStatus() {
 }
 
 function goBack() {
-  if (route.query.from === 'rules') {
-    void router.replace('/rules')
-    return
-  }
-
-  const previousPath = window.history.state?.back
-  if (typeof previousPath === 'string' && (previousPath.includes('dialog=rules') || previousPath.includes('/rules'))) {
-    void router.back()
-    return
-  }
-
-  void router.replace('/rules')
+  navigateBack(router)
 }
 
 function closeDialog() {
@@ -211,15 +212,24 @@ function handleMaterialChange(slot: MaterialSlot, event: Event) {
 </script>
 
 <template>
-  <main class="more-available-page" aria-label="申请更多报名名额">
-    <section class="more-available-stage" :style="{ backgroundImage: `url(${ruleBgUrl})` }">
+  <main
+    ref="page"
+    class="more-available-page"
+    :class="{ 'more-available-page--compact': isCompactHeight }"
+    aria-label="申请更多报名名额"
+    :style="{ ...viewportStyle, backgroundImage: `url(${ruleBgUrl})` }"
+  >
+    <section class="more-available-stage">
       <header class="more-available-stage__header">
         <img class="more-available-stage__logo" :src="logoUrl" alt="HPE" />
       </header>
 
       <form class="more-available-form" @submit.prevent="submitMaterials">
-        <section class="more-available-form__panel" aria-label="上传材料">
-          <img class="more-available-form__panel-image" :src="uploadMaterialsBgUrl" alt="" aria-hidden="true" />
+        <section
+          class="more-available-form__panel"
+          aria-label="上传材料"
+          :style="{ backgroundImage: `url(${uploadMaterialsBgUrl})` }"
+        >
           <img class="more-available-form__title-image" :src="materialTitleUrl" alt="" aria-hidden="true" />
 
           <div class="more-available-form__materials">
@@ -228,9 +238,9 @@ function handleMaterialChange(slot: MaterialSlot, event: Event) {
               :class="{ 'more-available-form__material--filled': materialOneFileName }"
               type="button"
               :aria-label="materialOneFileName ? '重新选择材料1' : '上传材料1'"
+              :style="{ backgroundImage: `url(${materialButtonBgUrl})` }"
               @click="openMaterialPicker('one')"
             >
-              <img class="more-available-form__material-bg" :src="materialButtonBgUrl" alt="" aria-hidden="true" />
               <img
                 v-if="!materialOnePreviewUrl"
                 class="more-available-form__material-button"
@@ -258,9 +268,9 @@ function handleMaterialChange(slot: MaterialSlot, event: Event) {
               :class="{ 'more-available-form__material--filled': materialTwoFileName }"
               type="button"
               :aria-label="materialTwoFileName ? '重新选择材料2' : '上传材料2'"
+              :style="{ backgroundImage: `url(${materialButtonBgUrl})` }"
               @click="openMaterialPicker('two')"
             >
-              <img class="more-available-form__material-bg" :src="materialButtonBgUrl" alt="" aria-hidden="true" />
               <img
                 v-if="!materialTwoPreviewUrl"
                 class="more-available-form__material-button"
@@ -308,6 +318,7 @@ function handleMaterialChange(slot: MaterialSlot, event: Event) {
           <div class="more-available-form__notes" aria-label="材料说明">
             <p>*如您需要申请更多报名名额，请上传子女出生医学证明照片，父母至少一方需为HPE员工。</p>
             <p>*证明材料仅用于申请更多报名名额，所有信息将严格保密。</p>
+            <p>*多子女申请名额，才艺大赛仅支持选择儿童组。</p>
           </div>
         </section>
 
@@ -347,27 +358,29 @@ function handleMaterialChange(slot: MaterialSlot, event: Event) {
           {{ isSubmitting ? '提交中' : '提交材料' }}
         </button>
 
-        <button
-          class="more-available-form__plain-button"
-          :class="{ 'more-available-form__plain-button--checking': isCheckingStatus }"
-          type="button"
-          :style="{ backgroundImage: `url(${checkStatusButtonUrl})` }"
-          aria-label="查询审核状态"
-          :disabled="isCheckingStatus"
-          @click="checkStatus"
-        >
-          {{ isCheckingStatus ? '查询中' : '查询审核状态' }}
-        </button>
+        <div class="more-available-form__secondary-actions">
+          <button
+            class="more-available-form__plain-button more-available-form__plain-button--secondary"
+            :class="{ 'more-available-form__plain-button--checking': isCheckingStatus }"
+            type="button"
+            :style="{ backgroundImage: `url(${checkStatusButtonUrl})` }"
+            aria-label="查询审核状态"
+            :disabled="isCheckingStatus"
+            @click="checkStatus"
+          >
+            {{ isCheckingStatus ? '查询中' : '查询审核状态' }}
+          </button>
 
-        <button
-          class="more-available-form__plain-button more-available-form__plain-button--return"
-          type="button"
-          :style="{ backgroundImage: `url(${returnButtonUrl})` }"
-          aria-label="返回"
-          @click="goBack"
-        >
-          返回
-        </button>
+          <button
+            class="more-available-form__plain-button more-available-form__plain-button--secondary more-available-form__plain-button--return"
+            type="button"
+            :style="{ backgroundImage: `url(${returnButtonUrl})` }"
+            aria-label="返回"
+            @click="goBack"
+          >
+            返回
+          </button>
+        </div>
       </form>
 
       <div v-if="activeDialog" class="more-available-dialog" role="dialog" aria-modal="true" :aria-label="dialogLabel">
@@ -400,24 +413,30 @@ function handleMaterialChange(slot: MaterialSlot, event: Event) {
 
 <style scoped>
 .more-available-page {
+  --more-available-height: var(--stable-viewport-height, 100dvh);
+
+  position: fixed;
+  inset: 0;
   display: grid;
-  height: 100dvh;
+  width: var(--stable-viewport-width, 100vw);
+  height: var(--more-available-height);
   overflow: hidden;
+  overscroll-behavior: none;
   background: linear-gradient(180deg, #006bff 0%, #54baff 56%, #72c8ff 100%);
+  background-position: center center;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
 }
 
 .more-available-stage {
-  --stage-width: min(100vw, 941px);
+  --stage-width: min(var(--stable-viewport-width, 100vw), 941px);
   position: relative;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   width: var(--stage-width);
-  height: 100dvh;
+  height: var(--more-available-height);
   margin: 0 auto;
   overflow: hidden;
-  background-position: center center;
-  background-repeat: no-repeat;
-  background-size: cover;
 }
 
 .more-available-stage__header {
@@ -428,7 +447,7 @@ function handleMaterialChange(slot: MaterialSlot, event: Event) {
 
 .more-available-stage__logo {
   display: block;
-  width: clamp(116px, 18.3vw, 172px);
+  width: clamp(80px, 15vw, 172px);
   height: auto;
   user-select: none;
   -webkit-user-drag: none;
@@ -441,22 +460,23 @@ function handleMaterialChange(slot: MaterialSlot, event: Event) {
   justify-items: center;
   align-content: start;
   gap: clamp(7px, 1.25vw, 12px);
-  padding: clamp(52px, 10vw, 94px) clamp(24px, 7vw, 148px) clamp(18px, 3vw, 36px);
+  padding: clamp(10px, 2vw, 20px) clamp(24px, 7vw, 148px) clamp(18px, 3vw, 36px);
   transform: translateY(5%);
 }
 
 .more-available-form__panel {
   position: relative;
-  width: min(calc(var(--stage-width) * 0.69), 649px);
-}
-
-.more-available-form__panel-image,
-.more-available-form__material-bg {
-  display: block;
-  width: 100%;
-  height: auto;
-  user-select: none;
-  -webkit-user-drag: none;
+  display: grid;
+  grid-template-rows: auto auto auto 1fr;
+  gap: clamp(10px, 2vw, 18px);
+  width: min(calc(var(--stage-width) * 0.75), 659px);
+  aspect-ratio: 649 / 637;
+  box-sizing: border-box;
+  padding: 15% 3% 8%;
+  background-color: transparent;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
 }
 
 .more-available-form__title-image {
@@ -474,21 +494,27 @@ function handleMaterialChange(slot: MaterialSlot, event: Event) {
 }
 
 .more-available-form__materials {
-  position: absolute;
-  top: 20.8%;
-  right: 14.4%;
-  left: 14.4%;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 5.7%;
+  gap: clamp(18px, 4vw, 38px);
+  width: 78%;
+  justify-self: center;
 }
 
 .more-available-form__material {
   position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
   padding: 0;
+  overflow: hidden;
   cursor: pointer;
   background: transparent;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: contain;
   border: 0;
+  border-radius: clamp(10px, calc(var(--stage-width) * 0.024), 22px);
 }
 
 .more-available-form__material--filled {
@@ -496,9 +522,6 @@ function handleMaterialChange(slot: MaterialSlot, event: Event) {
 }
 
 .more-available-form__material-button {
-  position: absolute;
-  top: 12.5%;
-  left: 12%;
   display: block;
   width: 76%;
   height: auto;
@@ -509,10 +532,10 @@ function handleMaterialChange(slot: MaterialSlot, event: Event) {
 
 .more-available-form__material-preview {
   position: absolute;
-  inset: 12%;
+  inset: 13%;
   z-index: 1;
-  width: 76%;
-  height: 76%;
+  width: 74%;
+  height: 60%;
   object-fit: contain;
   object-position: center;
   background: rgba(255, 255, 255, 0.5);
@@ -529,7 +552,7 @@ function handleMaterialChange(slot: MaterialSlot, event: Event) {
   padding: 0.22em 0.45em;
   overflow: hidden;
   color: #064cff;
-  font-size: clamp(11px, 2.2vw, 20px);
+  font-size: clamp(11px, calc(var(--stage-width) * 0.022), 20px);
   font-weight: 900;
   line-height: 1.2;
   text-overflow: ellipsis;
@@ -548,7 +571,7 @@ function handleMaterialChange(slot: MaterialSlot, event: Event) {
   min-width: clamp(30px, 6vw, 56px);
   height: clamp(22px, 4.6vw, 42px);
   color: #ffffff;
-  font-size: clamp(12px, 2.5vw, 22px);
+  font-size: clamp(12px, calc(var(--stage-width) * 0.025), 22px);
   font-weight: 900;
   line-height: 1;
   background: #1265ff;
@@ -565,56 +588,46 @@ function handleMaterialChange(slot: MaterialSlot, event: Event) {
 }
 
 .more-available-form__upload-error {
-  position: absolute;
-  z-index: 4;
-  right: 10%;
-  bottom: 36%;
-  left: 10%;
+  z-index: 2;
+  justify-self: center;
+  width: 80%;
   margin: 0;
   color: #ff2d2d;
-  font-size: clamp(11px, 2.2vw, 20px);
+  font-size: clamp(11px, calc(var(--stage-width) * 0.022), 20px);
   font-weight: 900;
   line-height: 1.2;
   text-align: center;
-  text-shadow: 0 2px 0 #ffffff;
 }
 
 .more-available-form__upload-status {
-  position: absolute;
-  z-index: 4;
-  right: 10%;
-  bottom: 36%;
-  left: 10%;
+  z-index: 2;
+  justify-self: center;
+  width: 80%;
   margin: 0;
   color: #064cff;
-  font-size: clamp(11px, 2.1vw, 19px);
+  font-size: clamp(11px, calc(var(--stage-width) * 0.021), 19px);
   font-weight: 900;
   line-height: 1.2;
   text-align: center;
-  text-shadow: 0 2px 0 #ffffff;
 }
 
 .more-available-form__divider {
-  position: absolute;
-  right: 10%;
-  bottom: 30.7%;
-  left: 10%;
   display: block;
   width: 80%;
   height: auto;
+  justify-self: center;
   user-select: none;
   -webkit-user-drag: none;
 }
 
 .more-available-form__notes {
-  position: absolute;
-  right: 9.2%;
-  bottom: 8.8%;
-  left: 9.2%;
   display: grid;
   gap: clamp(3px, 0.7vw, 7px);
+  align-self: center;
+  width: 86%;
+  justify-self: center;
   color: #1a2857;
-  font-size: clamp(11px, 2.1vw, 19px);
+  font-size: clamp(11px, calc(var(--stage-width) * 0.021), 19px);
   font-weight: 700;
   line-height: 1.38;
   text-align: left;
@@ -628,7 +641,7 @@ function handleMaterialChange(slot: MaterialSlot, event: Event) {
   display: flex;
   align-items: center;
   gap: 2%;
-  width: min(calc(var(--stage-width) * 0.7), 508px);
+  width: min(calc(var(--stage-width) * 0.6), 508px);
   aspect-ratio: 564 / 103;
   background-position: center;
   background-repeat: no-repeat;
@@ -652,12 +665,20 @@ function handleMaterialChange(slot: MaterialSlot, event: Event) {
   height: 100%;
   padding: 0 8% 0 0;
   color: #1d2b3f;
-  font-size: clamp(16px, 2.6vw, 24px);
+  font-size: clamp(16px, calc(var(--stage-width) * 0.026), 24px);
   font-weight: 700;
   letter-spacing: 0;
   background: transparent;
   border: 0;
   outline: 0;
+}
+
+.more-available-form__material:focus-visible,
+.more-available-form__plain-button:focus-visible,
+.more-available-dialog__backdrop:focus-visible,
+.more-available-dialog__confirm:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 4px;
 }
 
 .more-available-form__input::placeholder {
@@ -685,6 +706,9 @@ function handleMaterialChange(slot: MaterialSlot, event: Event) {
   background-repeat: no-repeat;
   background-size: 100% 100%;
   border: 0;
+  transition:
+    filter 180ms ease,
+    transform 180ms ease;
 }
 
 .more-available-form__submit:disabled,
@@ -696,21 +720,40 @@ function handleMaterialChange(slot: MaterialSlot, event: Event) {
 .more-available-form__submit {
   width: min(calc(var(--stage-width) * 0.7), 508px);
   aspect-ratio: 680 / 120;
-  color: #08216f;
-  font-size: clamp(24px, 4.8vw, 44px);
+  color: #ffffff;
+  font-size: clamp(24px, calc(var(--stage-width) * 0.048), 44px);
   font-weight: 900;
   line-height: 1;
-  text-shadow: 0 2px 0 rgba(255, 255, 255, 0.72), 0 0 8px rgba(255, 255, 255, 0.6);
 }
 
 .more-available-form__plain-button {
-  width: min(calc(var(--stage-width) * 0.7), 508px);
+  width: min(calc(var(--stage-width) * 0.6), 508px);
   aspect-ratio: 518 / 97;
   color: #fff;
-  font-size: clamp(20px, 4vw, 36px);
+  font-size: clamp(20px, calc(var(--stage-width) * 0.04), 36px);
   font-weight: 900;
   line-height: 1;
-  text-shadow: 0 2px 0 rgba(80, 80, 80, 0.72), 0 0 8px rgba(37, 37, 37, 0.52);
+}
+
+.more-available-form__secondary-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(8px, 2vw, 18px);
+  width: min(calc(var(--stage-width) * 0.7), 508px);
+}
+
+.more-available-form__plain-button--secondary {
+  width: 100%;
+  font-size: clamp(18px, calc(var(--stage-width) * 0.034), 30px);
+  aspect-ratio: 400 / 125;
+}
+
+.more-available-form__plain-button:active {
+  transform: translateY(2px) scale(0.99);
+}
+
+.more-available-form__plain-button:hover {
+  filter: brightness(1.04) drop-shadow(0 8px 14px rgba(0, 68, 255, 0.2));
 }
 
 
@@ -735,7 +778,7 @@ function handleMaterialChange(slot: MaterialSlot, event: Event) {
 .more-available-dialog__panel {
   position: relative;
   z-index: 1;
-  width: min(calc(var(--stage-width) * 0.69), 649px);
+  width: min(calc(var(--stage-width) * 0.7), 659px);
 }
 
 .more-available-dialog__bg {
@@ -782,26 +825,25 @@ function handleMaterialChange(slot: MaterialSlot, event: Event) {
   left: 12%;
   margin: 0;
   color: #064cff;
-  font-size: clamp(26px, 5.1vw, 48px);
+  font-size: clamp(26px, calc(var(--stage-width) * 0.051), 48px);
   font-weight: 900;
   line-height: 1;
   text-align: center;
   letter-spacing: 0.03em;
-  text-shadow: 0 2px 0 rgba(255, 255, 255, 0.92);
 }
 
 .more-available-dialog__confirm {
   position: absolute;
   right: 28%;
-  bottom: 9.5%;
+  bottom: 7%;
   left: 28%;
   display: grid;
   place-items: center;
   aspect-ratio: 390 / 120;
   padding: 0;
   cursor: pointer;
-  color: #08216f;
-  font-size: clamp(22px, 4.3vw, 38px);
+  color: #ffffff;
+  font-size: clamp(22px, calc(var(--stage-width) * 0.043), 38px);
   font-weight: 900;
   line-height: 1;
   background-color: transparent;
@@ -809,24 +851,26 @@ function handleMaterialChange(slot: MaterialSlot, event: Event) {
   background-repeat: no-repeat;
   background-size: 100% 100%;
   border: 0;
-  text-shadow: 0 2px 0 rgba(255, 255, 255, 0.72), 0 0 8px rgba(255, 255, 255, 0.6);
+  transition:
+    filter 180ms ease,
+    transform 180ms ease;
 }
 
-@media (min-aspect-ratio: 3 / 4) {
-  .more-available-stage {
-    --stage-width: min(calc(100dvh * 941 / 1672), 941px);
-  }
+.more-available-dialog__confirm:active {
+  transform: translateY(2px) scale(0.99);
 }
 
-@media (max-height: 720px) {
-  .more-available-form {
-    gap: clamp(7px, 1.5vw, 12px);
-    padding-top: clamp(38px, 7.6vw, 62px);
-    transform: translateY(8%);
-  }
+.more-available-dialog__confirm:hover {
+  filter: brightness(1.04) drop-shadow(0 8px 14px rgba(0, 68, 255, 0.2));
+}
 
-  .more-available-form__panel {
-    width: min(calc(var(--stage-width) * 0.66), 649px);
-  }
+.more-available-page--compact .more-available-form {
+  gap: clamp(7px, 1.5vw, 12px);
+  padding-top: clamp(38px, 7.6vw, 62px);
+  transform: translateY(8%);
+}
+
+.more-available-page--compact .more-available-form__panel {
+  width: min(calc(var(--stage-width) * 0.7), 659px);
 }
 </style>

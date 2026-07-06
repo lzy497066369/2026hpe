@@ -2,6 +2,7 @@ import type { Router } from 'vue-router'
 
 import { useAuthStore } from '@/stores/auth'
 import { AUTH_SESSION_EXPIRED_EVENT } from '@/types/auth'
+import { getLoginRedirectPath } from '@/utils/authRedirect'
 
 export function setupAuthGuard(router: Router) {
   if (typeof window !== 'undefined') {
@@ -13,7 +14,7 @@ export function setupAuthGuard(router: Router) {
 
       void router.replace({
         path: '/login',
-        query: { redirect: currentRoute.fullPath },
+        query: { redirect: getLoginRedirectPath(currentRoute.fullPath) },
       })
     })
   }
@@ -31,7 +32,7 @@ export function setupAuthGuard(router: Router) {
       if (!hasSession) {
         return {
           path: '/login',
-          query: { redirect: to.fullPath },
+          query: { redirect: getLoginRedirectPath(to.fullPath) },
         }
       }
 

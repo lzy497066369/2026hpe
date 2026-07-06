@@ -4,11 +4,13 @@ import type { Pagination, WorkItem } from './work'
 export interface AdminEmployee {
   id: string
   name: string
+  preferredName: string
   employeeNo: string
   email: string
   nickname?: string
   phone?: string
-  address?: string
+  city?: string
+  workAddressCode?: string
   role: 'user' | 'admin'
   status: 'active' | 'disabled'
 }
@@ -19,7 +21,8 @@ export interface AdminEmployeePayload {
   email: string
   nickname?: string
   phone?: string
-  address?: string
+  city?: string
+  workAddressCode?: string
   role?: 'user' | 'admin'
 }
 

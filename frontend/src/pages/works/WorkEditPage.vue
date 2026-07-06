@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, shallowRef } from 'vue'
+import { computed, onMounted, reactive, shallowRef, useTemplateRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import logoUrl from '@/assets/image/logo.png'
@@ -12,10 +12,17 @@ import releaseWorkBgUrl from '@/assets/image/release-work/work-bg.png'
 import releaseWorkBorderUrl from '@/assets/image/release-work/work-border-bg.png'
 import descriptionBgUrl from '@/assets/image/release-work/zuopinmiaoshu.png'
 import promptTextBgUrl from '@/assets/image/release-work/zuopinmiaoshu-2.png'
+import WorkAudioTurntable from '@/components/business/works/WorkAudioTurntable.vue'
 import WorkEditDialog from '@/components/business/works/WorkEditDialog.vue'
+import WorkVideoPreview from '@/components/business/works/WorkVideoPreview.vue'
+import { useStableInputFocus } from '@/composables/useStableInputFocus'
+import { useStableViewport } from '@/composables/useStableViewport'
+import { limitWorkText, WORK_FIELD_LIMITS } from '@/constants/workFormLimits'
 import { useActivityStore } from '@/stores/activity'
 import type { WorkItem, WorkType } from '@/types/work'
 import { getAppErrorMessage, showAppError, showAppSuccess } from '@/utils/message'
+import { goBack as navigateBack } from '@/utils/navigation'
+import { resolveWorkMedia } from '@/utils/workMedia'
 
 const route = useRoute()
 const router = useRouter()
@@ -25,6 +32,10 @@ const isSaving = shallowRef(false)
 const errorMessage = shallowRef('')
 const showEditDialog = shallowRef(true)
 const imageLoadFailed = shallowRef(false)
+const pageRef = useTemplateRef<HTMLElement>('page')
+const { isCompactHeight, isWideAspect, viewportStyle } = useStableViewport()
+
+useStableInputFocus(pageRef)
 
 const form = reactive({
   title: '',
@@ -37,10 +48,16 @@ const workId = computed(() => String(route.params.workId || ''))
 const routeType = computed(() => String(route.params.workType || 'traditional') as WorkType)
 const currentWork = computed(() => activityStore.selectedWork)
 const isAiWork = computed(() => (currentWork.value?.type ?? routeType.value) === 'ai')
-const categoryLabel = computed(() => (isAiWork.value ? '智能创作' : '传统创作'))
+const categoryLabel = computed(() => (isAiWork.value ? 'AI 创作' : '传统创作'))
 const groupLabel = computed(() => (currentWork.value?.group === 'employee' ? '员工组' : '儿童组'))
-const workImageSrc = computed(() => currentWork.value?.coverUrl || currentWork.value?.contentUrl || '')
-const shouldShowWorkImage = computed(() => Boolean(workImageSrc.value) && !imageLoadFailed.value)
+const currentWorkMedia = computed(() => resolveWorkMedia(currentWork.value ?? {}))
+const shouldShowWorkMedia = computed(() => Boolean(currentWorkMedia.value?.displayUrl) && !imageLoadFailed.value)
+const isVideoWork = computed(() => currentWorkMedia.value?.kind === 'video')
+const isAudioWork = computed(() => currentWorkMedia.value?.kind === 'audio')
+const titlePlaceholder = computed(() => `请输入作品标题（${WORK_FIELD_LIMITS.title} 字符内）`)
+const toolNamePlaceholder = computed(() => `请输入创作工具（${WORK_FIELD_LIMITS.toolName} 字符内）`)
+const promptTextPlaceholder = computed(() => `请输入作品生成提示词\n（${WORK_FIELD_LIMITS.promptText} 字符内）`)
+const descriptionPlaceholder = computed(() => `请输入作品描述（${WORK_FIELD_LIMITS.description} 字符内）`)
 
 onMounted(() => {
   void loadWork()
@@ -85,10 +102,10 @@ async function saveWork() {
   try {
     await activityStore.updateMyWork({
       workId: workId.value,
-      title: form.title,
-      description: form.description,
-      toolName: form.toolName,
-      promptText: form.promptText,
+      title: limitWorkText(form.title, WORK_FIELD_LIMITS.title),
+      description: limitWorkText(form.description, WORK_FIELD_LIMITS.description),
+      toolName: limitWorkText(form.toolName, WORK_FIELD_LIMITS.toolName),
+      promptText: limitWorkText(form.promptText, WORK_FIELD_LIMITS.promptText),
     })
     showAppSuccess('作品信息已保存')
     void router.push('/works/mine')
@@ -100,7 +117,7 @@ async function saveWork() {
 }
 
 function goBack() {
-  void router.push('/works/mine')
+  navigateBack(router)
 }
 
 function closeEditDialog() {
@@ -113,8 +130,14 @@ function markImageFailed() {
 </script>
 
 <template>
-  <main class="work-edit-page" aria-label="编辑作品信息">
-    <section class="work-edit-stage" :style="{ backgroundImage: `url(${bgUrl})` }">
+  <main
+    ref="page"
+    class="work-edit-page"
+    :class="{ 'work-edit-page--compact': isCompactHeight, 'work-edit-page--wide': isWideAspect }"
+    aria-label="编辑作品信息"
+    :style="{ ...viewportStyle, backgroundImage: `url(${bgUrl})` }"
+  >
+    <section class="work-edit-stage">
       <header class="work-edit-header">
         <img class="work-edit-header__logo" :src="logoUrl" alt="HPE" />
       </header>
@@ -132,13 +155,25 @@ function markImageFailed() {
           >
             <span class="work-edit-cover__viewport">
               <img
-                v-if="shouldShowWorkImage"
+                v-if="shouldShowWorkMedia && !isVideoWork && !isAudioWork"
                 class="work-edit-cover__image"
-                :src="workImageSrc"
-                :alt="form.title || '作品图片'"
+                :src="currentWorkMedia?.displayUrl"
+                :alt="form.title || '作品'"
                 @error="markImageFailed"
               />
-              <span v-else class="work-edit-cover__empty">暂无作品图片</span>
+              <WorkVideoPreview
+                v-else-if="shouldShowWorkMedia && isVideoWork"
+                class="work-edit-cover__image"
+                :src="currentWorkMedia?.displayUrl ?? ''"
+                :poster="currentWorkMedia?.posterUrl"
+                label="作品视频"
+              />
+              <WorkAudioTurntable
+                v-else-if="shouldShowWorkMedia && isAudioWork"
+                class="work-edit-cover__audio"
+                :src="currentWorkMedia?.displayUrl ?? ''"
+              />
+              <span v-else class="work-edit-cover__empty">暂无作品</span>
             </span>
           </figure>
 
@@ -150,7 +185,12 @@ function markImageFailed() {
           >
           <label class="work-edit-field" :style="{ backgroundImage: `url(${infoItemUrl})` }">
             <span>作品标题</span>
-            <input v-model="form.title" required placeholder="请输入作品标题" />
+            <input
+              v-model="form.title"
+              required
+              :placeholder="titlePlaceholder"
+              :maxlength="WORK_FIELD_LIMITS.title"
+            />
           </label>
 
           <div class="work-edit-field" :style="{ backgroundImage: `url(${infoItemUrl})` }">
@@ -165,23 +205,25 @@ function markImageFailed() {
 
           <label v-if="isAiWork" class="work-edit-field" :style="{ backgroundImage: `url(${infoItemUrl})` }">
             <span>创作工具</span>
-            <input v-model="form.toolName" placeholder="请输入创作工具" />
+            <input v-model="form.toolName" :placeholder="toolNamePlaceholder" :maxlength="WORK_FIELD_LIMITS.toolName" />
           </label>
 
           <label
             class="work-edit-field work-edit-field--large"
             :style="{ backgroundImage: `url(${isAiWork ? promptTextBgUrl : descriptionBgUrl})` }"
           >
-            <span>{{ isAiWork ? '提示词' : '作品描述' }}</span>
+            <span>作品描述</span>
             <textarea
               v-if="isAiWork"
               v-model="form.promptText"
-              placeholder="请输入作品提示词"
+              :placeholder="promptTextPlaceholder"
+              :maxlength="WORK_FIELD_LIMITS.promptText"
             />
             <textarea
               v-else
               v-model="form.description"
-              placeholder="请输入作品描述"
+              :placeholder="descriptionPlaceholder"
+              :maxlength="WORK_FIELD_LIMITS.description"
             />
           </label>
           </section>
@@ -202,7 +244,7 @@ function markImageFailed() {
           <button
             class="work-edit-actions__return"
             type="button"
-            aria-label="返回我的作品"
+            aria-label="返回"
             :style="{ backgroundImage: `url(${returnButtonUrl})` }"
             @click="goBack"
           >
@@ -218,36 +260,43 @@ function markImageFailed() {
 
 <style scoped>
 .work-edit-page {
+  --work-edit-height: var(--stable-viewport-height, 100dvh);
+
+  position: fixed;
+  inset: 0;
   display: grid;
-  height: 100dvh;
+  width: var(--stable-viewport-width, 100vw);
+  height: var(--work-edit-height);
   overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: manipulation;
   background: linear-gradient(180deg, #006bff 0%, #159bff 56%, #004fc8 100%);
+  background-position: center center;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
 }
 
 .work-edit-stage {
-  --stage-width: min(100vw, 941px);
-  --content-width: min(calc(var(--stage-width) * 0.75), 704px);
+  --stage-width: min(var(--stable-viewport-width, 100vw), 941px);
+  --content-width: min(calc(var(--stage-width) * 0.7), 659px);
 
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   width: var(--stage-width);
-  height: 100dvh;
+  height: var(--work-edit-height);
   margin: 0 auto;
   overflow: hidden;
-  background-position: center center;
-  background-repeat: no-repeat;
-  background-size: cover;
 }
 
 .work-edit-header {
   position: relative;
   z-index: 2;
-  padding: clamp(24px, 4.8vw, 45px) clamp(30px, 5.4vw, 51px) 0;
+  padding: clamp(24px, 4.8vw, 45px) clamp(24px, 4.6vw, 43px) 0;
 }
 
 .work-edit-header__logo {
   display: block;
-  width: clamp(116px, 23.2vw, 218px);
+  width: clamp(80px, 15vw, 172px);
   height: auto;
   user-select: none;
   -webkit-user-drag: none;
@@ -259,10 +308,15 @@ function markImageFailed() {
   display: grid;
   align-content: start;
   gap: clamp(9px, 1.65vw, 15px);
-  width: min(var(--content-width), calc(100vw - 42px));
+  width: min(var(--content-width), calc(var(--stable-viewport-width, 100vw) - 42px));
   min-height: 0;
+  max-height: 100%;
   margin: 0 auto;
   padding: clamp(6px, 1.4vw, 14px) 0 clamp(18px, 3vw, 30px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 .work-edit-panel {
@@ -272,7 +326,7 @@ function markImageFailed() {
   width: 100%;
   box-sizing: border-box;
   height: calc(var(--content-width) * 708 / 706);
-  max-height: 43dvh;
+  max-height: calc(var(--work-edit-height) * 0.43);
   padding: 6.1% 5.9%;
   background-position: center;
   background-repeat: no-repeat;
@@ -292,7 +346,7 @@ function markImageFailed() {
   flex: 0 0 auto;
   width: 100%;
   height: calc(var(--content-width) * 484 / 712);
-  max-height: 29dvh;
+  max-height: calc(var(--work-edit-height) * 0.29);
   overflow: hidden;
   box-sizing: border-box;
   margin: 0;
@@ -329,11 +383,17 @@ function markImageFailed() {
   -webkit-user-drag: none;
 }
 
+.work-edit-cover__audio {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
 .work-edit-cover__empty {
   color: #1265ff;
-  font-size: clamp(22px, 4.5vw, 42px);
+  font-size: clamp(22px, calc(var(--content-width) * 0.064), 42px);
   font-weight: 900;
-  text-shadow: 0 2px 0 rgba(255, 255, 255, 0.82);
 }
 
 .work-edit-field {
@@ -370,7 +430,7 @@ function markImageFailed() {
 .work-edit-field textarea {
   min-width: 0;
   color: #071962;
-  font-size: clamp(15px, calc(var(--content-width) * 0.052), 36px);
+  font-size: clamp(13px, calc(var(--content-width) * 0.032), 36px);
   font-weight: 900;
   line-height: 1.18;
 }
@@ -391,6 +451,12 @@ function markImageFailed() {
   outline: 0;
 }
 
+.work-edit-actions__return:focus-visible,
+.work-edit-actions__submit:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 4px;
+}
+
 .work-edit-field textarea {
   height: clamp(92px, 18vw, 174px);
   resize: none;
@@ -398,6 +464,10 @@ function markImageFailed() {
 
 .work-edit-panel--ai .work-edit-field textarea {
   height: clamp(58px, calc(var(--content-width) * 0.17), 108px);
+}
+
+.work-edit-panel--ai .work-edit-field textarea::placeholder {
+  white-space: pre-line;
 }
 
 .work-edit-field input::placeholder,
@@ -435,15 +505,6 @@ function markImageFailed() {
   background-repeat: no-repeat;
   background-size: 100% 100%;
   border: 0;
-  text-shadow:
-    3px 0 0 #0b0500,
-    -3px 0 0 #0b0500,
-    0 3px 0 #0b0500,
-    0 -3px 0 #0b0500,
-    2px 2px 0 #0b0500,
-    -2px 2px 0 #0b0500,
-    2px -2px 0 #0b0500,
-    -2px -2px 0 #0b0500;
   transition:
     filter 180ms ease,
     transform 180ms ease;
@@ -469,7 +530,7 @@ function markImageFailed() {
   padding: clamp(38px, 7vw, 70px) clamp(22px, 4vw, 40px);
   margin: 0;
   color: #071962;
-  font-size: clamp(24px, 5vw, 48px);
+  font-size: clamp(24px, calc(var(--content-width) * 0.071), 48px);
   font-weight: 900;
   line-height: 1.25;
   text-align: center;
@@ -483,64 +544,56 @@ function markImageFailed() {
   color: #b31616;
 }
 
-@media (min-aspect-ratio: 3 / 4) {
-  .work-edit-stage {
-    --stage-width: min(calc(100dvh * 941 / 1672), 941px);
-  }
+.work-edit-page--compact .work-edit-stage {
+    --content-width: min(calc(var(--stage-width) * 0.7), 640px);
 }
 
-@media (max-height: 760px) {
-  .work-edit-stage {
-    --content-width: min(calc(var(--stage-width) * 0.7), 640px);
-  }
-
-  .work-edit-content {
+.work-edit-page--compact .work-edit-content {
     gap: clamp(5px, 1vw, 9px);
     padding-top: clamp(3px, 0.7vw, 7px);
-  }
+}
 
-  .work-edit-cover {
-    max-height: 27dvh;
-  }
+.work-edit-page--compact .work-edit-cover {
+    max-height: calc(var(--work-edit-height) * 0.27);
+}
 
-  .work-edit-panel {
+.work-edit-page--compact .work-edit-panel {
     gap: clamp(5px, 1vw, 9px);
     height: calc(var(--content-width) * 680 / 706);
-    max-height: 39dvh;
+    max-height: calc(var(--work-edit-height) * 0.39);
     padding-top: 5.2%;
     padding-bottom: 5.2%;
-  }
+}
 
-  .work-edit-field {
+.work-edit-page--compact .work-edit-field {
     height: calc((var(--content-width) * 0.882) * 96 / 622);
-  }
+}
 
-  .work-edit-field--large {
+.work-edit-page--compact .work-edit-field--large {
     height: calc((var(--content-width) * 0.882) * 230 / 622);
-  }
+}
 
-  .work-edit-field textarea {
+.work-edit-page--compact .work-edit-field textarea {
     height: clamp(74px, 14vw, 128px);
-  }
+}
 
-  .work-edit-panel--ai {
+.work-edit-page--compact .work-edit-panel--ai {
     gap: clamp(4px, calc(var(--content-width) * 0.014), 8px);
-  }
+}
 
-  .work-edit-panel--ai .work-edit-field {
+.work-edit-page--compact .work-edit-panel--ai .work-edit-field {
     height: calc((var(--content-width) * 0.882) * 82 / 622);
-  }
+}
 
-  .work-edit-panel--ai .work-edit-field--large {
+.work-edit-page--compact .work-edit-panel--ai .work-edit-field--large {
     height: calc((var(--content-width) * 0.882) * 156 / 622);
-  }
+}
 
-  .work-edit-panel--ai .work-edit-field textarea {
+.work-edit-page--compact .work-edit-panel--ai .work-edit-field textarea {
     height: clamp(52px, calc(var(--content-width) * 0.15), 94px);
-  }
+}
 
-  .work-edit-actions {
+.work-edit-page--compact .work-edit-actions {
     padding-top: 0;
-  }
 }
 </style>

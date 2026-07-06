@@ -4,25 +4,35 @@ import fieldBgUrl from '@/assets/image/common/info-item-bg.png'
 import loginBgUrl from '@/assets/image/common/login_bg.png'
 import emailIconUrl from '@/assets/image/icon/email.png'
 import employeeIconUrl from '@/assets/image/icon/id.png'
+import titleUrl from '@/assets/image/login/title.png'
 import nicknameIconUrl from '@/assets/image/icon/nickname.png'
 import ruleIconUrl from '@/assets/image/icon/rule.png'
 import logoUrl from '@/assets/image/logo.png'
-import { computed, shallowRef } from 'vue'
+import { computed, shallowRef, useTemplateRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import EntryRulesScene from '@/components/business/registration/EntryRulesScene.vue'
 import DesignScreenPage from '@/components/layout/DesignScreenPage.vue'
 import { contactOrganizerActions, loginActions } from '@/constants/navigationFlow'
+import { useStableInputFocus } from '@/composables/useStableInputFocus'
+import { useStableViewport } from '@/composables/useStableViewport'
 import { login as loginRequest } from '@/services/modules/auth'
 import { useActivityStore } from '@/stores/activity'
 import { useAuthStore } from '@/stores/auth'
+import { resolveAuthRedirect } from '@/utils/authRedirect'
 import { getAppErrorMessage, showAppError } from '@/utils/message'
+
+const NICKNAME_MAX_LENGTH = 10
 
 const route = useRoute()
 const router = useRouter()
 const activityStore = useActivityStore()
 const authStore = useAuthStore()
 const isSubmitting = shallowRef(false)
+const isComposingNickname = shallowRef(false)
+const loginPageRef = useTemplateRef<HTMLElement>('loginPage')
+const { viewportStyle } = useStableViewport()
+const { resetInputZoom } = useStableInputFocus(loginPageRef)
 
 const dialogImage = computed(() => {
   if (route.query.dialog === 'contact') {
@@ -44,11 +54,7 @@ const isRulesMode = computed(() => route.query.dialog === 'rules')
 const isContactMode = computed(() => route.query.dialog === 'contact')
 const loginTarget = computed(() => {
   const redirect = Array.isArray(route.query.redirect) ? route.query.redirect[0] : route.query.redirect
-  if (isSafeRedirectPath(redirect)) {
-    return redirect
-  }
-
-  return loginActions[0]?.to ?? '/home'
+  return resolveAuthRedirect(redirect, loginActions[0]?.to ?? '/home')
 })
 
 const rulesTarget = computed(() => ({
@@ -59,9 +65,12 @@ const rulesTarget = computed(() => ({
 }))
 
 async function submitLogin() {
+  resetInputZoom()
+
   const employeeNo = activityStore.loginForm.employeeNo.trim()
   const email = activityStore.loginForm.email.trim()
-  const nickname = activityStore.loginForm.nickname.trim()
+  const nickname = limitNickname(activityStore.loginForm.nickname).trim()
+  activityStore.loginForm.nickname = nickname
 
   isSubmitting.value = true
 
@@ -78,6 +87,7 @@ async function submitLogin() {
       email,
       nickname: response.data.user.nickname || nickname,
     })
+    resetInputZoom()
     await router.replace(rulesTarget.value)
   } catch (error) {
     showAppError(getAppErrorMessage(error, '登录失败，请稍后重试'))
@@ -90,9 +100,30 @@ function openRules() {
   void router.push('/login?dialog=rules')
 }
 
-function isSafeRedirectPath(path: unknown): path is string {
-  return typeof path === 'string' && path.startsWith('/') && !path.startsWith('//') && path !== '/login' && path !== '/rules'
+function handleNicknameInput(event: Event) {
+  if (isComposingNickname.value || (event instanceof InputEvent && event.isComposing)) {
+    return
+  }
+
+  const input = event.target as HTMLInputElement
+  const nickname = limitNickname(input.value)
+  input.value = nickname
+  activityStore.loginForm.nickname = nickname
 }
+
+function handleNicknameCompositionStart() {
+  isComposingNickname.value = true
+}
+
+function handleNicknameCompositionEnd(event: CompositionEvent) {
+  isComposingNickname.value = false
+  handleNicknameInput(event)
+}
+
+function limitNickname(value: string) {
+  return Array.from(value).slice(0, NICKNAME_MAX_LENGTH).join('')
+}
+
 </script>
 
 <template>
@@ -105,97 +136,142 @@ function isSafeRedirectPath(path: unknown): path is string {
     :actions="dialogActions"
   />
 
-  <main v-else class="login-page" aria-label="登录页">
-    <section class="login-stage" :style="{ backgroundImage: `url(${loginBgUrl})` }">
+  <template v-else>
+    <main ref="loginPage" class="login-page" aria-label="登录页" :style="viewportStyle">
+    <div class="login-page__background" aria-hidden="true">
+      <div class="login-page__background-stage" :style="{ backgroundImage: `url(${loginBgUrl})` }" />
+    </div>
+
+    <section class="login-stage">
       <header class="login-stage__header">
         <img class="login-stage__logo" :src="logoUrl" alt="HPE" />
       </header>
 
-      <form class="login-form" @submit.prevent="submitLogin">
-        <label
-          class="login-form__field"
-          :style="{ backgroundImage: `url(${fieldBgUrl})` }"
-        >
-          <img class="login-form__icon" :src="employeeIconUrl" alt="" aria-hidden="true" />
-          <span class="login-form__label">员工工号</span>
-          <input
-            v-model="activityStore.loginForm.employeeNo"
-            class="login-form__input"
-            autocomplete="username"
-            name="employeeNo"
-            placeholder="请输入员工工号"
-            required
-          />
-        </label>
+      <div class="login-auth-stack">
+        <img class="login-stage__title" :src="titleUrl" alt="HPE 2026 活动登录" />
 
-        <label class="login-form__field" :style="{ backgroundImage: `url(${fieldBgUrl})` }">
-          <img class="login-form__icon" :src="emailIconUrl" alt="" aria-hidden="true" />
-          <span class="login-form__label">邮箱</span>
-          <input
-            v-model="activityStore.loginForm.email"
-            class="login-form__input"
-            autocomplete="email"
-            inputmode="email"
-            name="email"
-            placeholder="请输入邮箱"
-            required
-            type="email"
-          />
-        </label>
+        <form id="login-form" class="login-form" @submit.prevent="submitLogin">
+          <label
+            class="login-form__field"
+            :style="{ backgroundImage: `url(${fieldBgUrl})` }"
+          >
+            <img class="login-form__icon" :src="employeeIconUrl" alt="" aria-hidden="true" />
+            <span class="login-form__label">员工工号</span>
+            <input
+              v-model="activityStore.loginForm.employeeNo"
+              class="login-form__input"
+              autocomplete="username"
+              name="employeeNo"
+              placeholder="请输入员工工号"
+              required
+            />
+          </label>
 
-        <label
-          class="login-form__field"
-          :style="{ backgroundImage: `url(${fieldBgUrl})` }"
-        >
-          <img class="login-form__icon" :src="nicknameIconUrl" alt="" aria-hidden="true" />
-          <span class="login-form__label">昵称</span>
-          <input
-            v-model="activityStore.loginForm.nickname"
-            class="login-form__input"
-            autocomplete="nickname"
-            name="nickname"
-            placeholder="请输入昵称"
-          />
-        </label>
+          <label
+            class="login-form__field"
+            :style="{ backgroundImage: `url(${fieldBgUrl})` }"
+          >
+            <img class="login-form__icon" :src="emailIconUrl" alt="" aria-hidden="true" />
+            <span class="login-form__label">邮箱</span>
+            <input
+              v-model="activityStore.loginForm.email"
+              class="login-form__input"
+              autocomplete="email"
+              inputmode="email"
+              name="email"
+              placeholder="请输入邮箱"
+              required
+              type="email"
+            />
+          </label>
 
-        <button class="login-form__rules" type="button" @click="openRules">
-          <img class="login-form__rules-icon" :src="ruleIconUrl" alt="" aria-hidden="true" />
-          <span>规则</span>
-        </button>
-        <button
-          class="login-form__submit"
-          type="submit"
-          :style="{ backgroundImage: `url(${buttonBgUrl})` }"
-          aria-label="登录"
-          :disabled="isSubmitting"
-        >
-          <span class="login-form__submit-text">{{ isSubmitting ? '登录中' : '登 录' }}</span>
-        </button>
-      </form>
+          <label
+            class="login-form__field"
+            :style="{ backgroundImage: `url(${fieldBgUrl})` }"
+          >
+            <img class="login-form__icon" :src="nicknameIconUrl" alt="" aria-hidden="true" />
+            <span class="login-form__label">昵称</span>
+            <input
+              v-model="activityStore.loginForm.nickname"
+              class="login-form__input"
+              autocomplete="nickname"
+              name="nickname"
+              placeholder="请输入昵称（10 字符内）"
+              @compositionend="handleNicknameCompositionEnd"
+              @compositionstart="handleNicknameCompositionStart"
+              @input="handleNicknameInput"
+            />
+          </label>
+
+          <button class="login-form__rules" type="button" @click="openRules">
+            <img class="login-form__rules-icon" :src="ruleIconUrl" alt="" aria-hidden="true" />
+            <span>规则</span>
+          </button>
+          <button
+            class="login-form__submit"
+            type="submit"
+            :style="{ backgroundImage: `url(${buttonBgUrl})` }"
+            aria-label="登录"
+            :disabled="isSubmitting"
+          >
+            <span class="login-form__submit-text">{{ isSubmitting ? '登录中' : '登 录' }}</span>
+          </button>
+        </form>
+      </div>
     </section>
-  </main>
+    </main>
+  </template>
 </template>
 
 <style scoped>
 .login-page {
+  --login-stage-height: var(--stable-viewport-height, 100dvh);
+  --login-stage-width: min(var(--stable-viewport-width, 100vw), 941px);
+
+  position: fixed;
+  inset: 0;
   display: grid;
-  height: 100dvh;
+  justify-items: center;
+  width: var(--stable-viewport-width, 100vw);
+  height: var(--login-stage-height);
   overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: manipulation;
   background:
     linear-gradient(180deg, #006bff 0%, #50b8ff 56%, #7bcaff 100%);
 }
 
-.login-stage {
-  --stage-width: min(100vw, 941px);
+.login-page__background {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  display: grid;
+  justify-items: center;
+  width: var(--stable-viewport-width, 100vw);
+  height: var(--login-stage-height);
+  overflow: hidden;
+  pointer-events: none;
+}
 
+.login-page__background-stage {
   position: relative;
-  width: var(--stage-width);
-  height: 100dvh;
-  margin: 0 auto;
+  width: var(--stable-viewport-width, 100vw);
+  height: var(--login-stage-height);
   overflow: hidden;
   background-position: center center;
   background-repeat: no-repeat;
-  background-size: cover;
+  background-size: 100% 100%;
+}
+
+.login-stage {
+  --stage-width: var(--login-stage-width);
+
+  position: relative;
+  z-index: 1;
+  width: var(--stage-width);
+  height: var(--login-stage-height);
+  margin: 0 auto;
+  overflow: hidden;
 }
 
 .login-stage__header {
@@ -203,27 +279,47 @@ function isSafeRedirectPath(path: unknown): path is string {
   z-index: 2;
   display: flex;
   align-items: flex-start;
-  padding: clamp(27px, 5.4vw, 51px) clamp(34px, 5.4vw, 51px);
+  padding: clamp(24px, 4.8vw, 45px) clamp(24px, 4.6vw, 43px);
 }
 
 .login-stage__logo {
   display: block;
-  width: clamp(100px, 20.8vw, 196px);
+  width: clamp(80px, 15vw, 172px);
+  height: auto;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.login-auth-stack {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  justify-items: center;
+  width: 100%;
+  transition: transform 180ms ease;
+}
+
+.login-auth-stack:focus-within {
+  transform: translateY(clamp(-70px, -8vh, -34px));
+}
+
+.login-stage__title {
+  z-index: 2;
+  display: block;
+  width: min(calc(var(--stage-width) * 0.55), 620px);
   height: auto;
   user-select: none;
   -webkit-user-drag: none;
 }
 
 .login-form {
-  position: absolute;
-  top: min(43.3dvh, calc(var(--stage-width) * 0.77));
-  left: 50%;
+  position: relative;
   z-index: 2;
   display: grid;
   justify-items: center;
   width: min(calc(var(--stage-width) * 0.7), 548px);
   gap: clamp(13px, 2.4vw, 23px);
-  transform: translateX(-50%);
+  margin-top: 3vh;
 }
 
 .login-form__field {
@@ -232,9 +328,26 @@ function isSafeRedirectPath(path: unknown): path is string {
   align-items: center;
   width: 100%;
   aspect-ratio: 562 / 99;
+  padding: 0;
+  text-align: left;
   background-position: center;
   background-repeat: no-repeat;
   background-size: 100% 100%;
+  border: 0;
+  cursor: text;
+  filter: drop-shadow(0 4px 0 rgba(4, 54, 145, 0.08));
+  transition:
+    filter 180ms ease,
+    transform 180ms ease;
+}
+
+.login-form__field:focus-within {
+  filter:
+    brightness(1.08)
+    saturate(1.12)
+    drop-shadow(0 0 12px rgba(255, 255, 255, 0.86))
+    drop-shadow(0 9px 12px rgba(0, 92, 255, 0.24));
+  transform: translateY(-2px) scale(1.018);
 }
 
 .login-form__icon {
@@ -244,7 +357,15 @@ function isSafeRedirectPath(path: unknown): path is string {
   height: clamp(24px, 4.2vw, 40px);
   object-fit: contain;
   user-select: none;
+  transition:
+    filter 180ms ease,
+    transform 180ms ease;
   -webkit-user-drag: none;
+}
+
+.login-form__field:focus-within .login-form__icon {
+  filter: brightness(1.12) drop-shadow(0 0 6px rgba(255, 255, 255, 0.72));
+  transform: scale(1.08);
 }
 
 .login-form__label {
@@ -264,12 +385,23 @@ function isSafeRedirectPath(path: unknown): path is string {
   height: 100%;
   padding: 0 7% 0 18.4%;
   color: #1d2b3f;
-  font-size: clamp(16px, 3vw, 28px);
+  font-size: clamp(16px, calc(var(--stage-width) * 0.03), 28px);
   font-weight: 700;
   letter-spacing: 0;
   background: transparent;
   border: 0;
+  caret-color: #064cff;
   outline: 0;
+}
+
+.login-form__input:focus {
+  color: #063a9e;
+}
+
+.login-form__rules:focus-visible,
+.login-form__submit:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 4px;
 }
 
 .login-form__input::placeholder {
@@ -285,11 +417,10 @@ function isSafeRedirectPath(path: unknown): path is string {
   min-height: clamp(28px, 4.6vw, 43px);
   padding: 0 clamp(10px, 2vw, 19px);
   color: #064cff;
-  font-size: clamp(21px, 4.1vw, 39px);
+  font-size: clamp(21px, calc(var(--stage-width) * 0.041), 39px);
   font-weight: 900;
   line-height: 1;
   letter-spacing: 0;
-  text-shadow: 0 2px 0 rgba(255, 255, 255, 0.36);
   cursor: pointer;
   background: transparent;
   border: 0;
@@ -310,7 +441,7 @@ function isSafeRedirectPath(path: unknown): path is string {
   width: 100%;
   aspect-ratio: 525 / 106;
   color: #ffffff;
-  font-size: clamp(30px, 5.8vw, 55px);
+  font-size: clamp(30px, calc(var(--stage-width) * 0.058), 55px);
   font-weight: 900;
   letter-spacing: 0.08em;
   cursor: pointer;
@@ -319,11 +450,6 @@ function isSafeRedirectPath(path: unknown): path is string {
   background-repeat: no-repeat;
   background-size: 100% 100%;
   border: 0;
-  text-shadow:
-    0 4px 0 #000000,
-    -2px 0 0 #000000,
-    2px 0 0 #000000,
-    0 -2px 0 #000000;
   transition:
     filter 180ms ease,
     transform 180ms ease;
@@ -352,17 +478,4 @@ function isSafeRedirectPath(path: unknown): path is string {
   filter: brightness(1.04) drop-shadow(0 8px 14px rgba(0, 68, 255, 0.22));
 }
 
-@media (min-aspect-ratio: 3 / 4) {
-  .login-stage {
-    --stage-width: min(calc(100dvh * 941 / 1672), 941px);
-  }
-}
-
-@media (max-height: 720px) {
-  .login-form {
-    top: 41.2dvh;
-    gap: clamp(8px, 1.5vw, 14px);
-    width: min(calc(var(--stage-width) * 0.7), 518px);
-  }
-}
 </style>

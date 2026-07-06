@@ -5,23 +5,26 @@ import contactDialogBgUrl from '@/assets/image/common/pop-up-bg.png'
 import ruleActionButtonUrl from '@/assets/image/common/buttom-bg-5.png'
 import confirmButtonUrl from '@/assets/image/common/buttom-bg-2.png'
 import ruleBgUrl from '@/assets/image/common/login_bg.png'
-import ruleFullContentUrl from '@/assets/image/rule/rule-wanzheng.png'
 import ruleInfoBgLoggedInUrl from '@/assets/image/rule/rule-info-bg-2.png'
 import ruleInfoBgUrl from '@/assets/image/rule/rule-info-bg.png'
 import ruleTitleUrl from '@/assets/image/rule/rule-title.png'
-import { computed, nextTick, shallowRef, useTemplateRef } from 'vue'
+import { computed, nextTick, onMounted, shallowRef, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { useAuthStore } from '@/stores/auth'
 
 interface Props {
   confirmTo?: string
+  confirmMode?: 'push' | 'smart-back'
   declareTo?: string
+  contentMode?: 'full' | 'lottery'
 }
 
 const props = withDefaults(defineProps<Props>(), {
   confirmTo: '/login',
+  confirmMode: 'push',
   declareTo: '/registration/more-available?from=rules',
+  contentMode: 'full',
 })
 
 const router = useRouter()
@@ -32,24 +35,34 @@ const showContactDialog = shallowRef(false)
 const rulesContent = useTemplateRef<HTMLDivElement>('rulesContent')
 const requiresReadAgreement = computed(() => authStore.isLoggedIn)
 const ruleInfoBg = computed(() => (requiresReadAgreement.value ? ruleInfoBgLoggedInUrl : ruleInfoBgUrl))
+const isLotteryRulesMode = computed(() => props.contentMode === 'lottery')
+const shouldShowReadAgreement = computed(() => requiresReadAgreement.value && !isLotteryRulesMode.value)
 
-const ruleAccessibilityText = [
-  '一、活动主题',
-  '二、活动时间',
-  '6月26日9:00-7月9日17:00',
-  '7月10日9:00开启',
-  '7月10日17:00',
-  '三、报名条件',
-  '四、才艺大赛',
-  '五、游戏挑战',
-  '六、个人中心',
-  '7月10日9:00',
-  '2027年7月31日',
-  '7月10日17:00',
-]
+onMounted(() => {
+  void nextTick(updateRuleScrollProgress)
+})
 
 function go(to: string) {
   void router.push(to)
+}
+
+function confirmLoggedInRules() {
+  if (props.confirmMode !== 'smart-back') {
+    go(props.confirmTo)
+    return
+  }
+
+  const backPath = window.history.state?.back
+  if (!backPath || isLoginPath(backPath)) {
+    void router.replace('/home')
+    return
+  }
+
+  router.back()
+}
+
+function isLoginPath(path: unknown) {
+  return typeof path === 'string' && (path === '/login' || path.startsWith('/login?'))
 }
 
 function confirmRules() {
@@ -58,11 +71,11 @@ function confirmRules() {
     return
   }
 
-  if (!hasReadToEnd.value || !accepted.value) {
+  if (shouldShowReadAgreement.value && (!hasReadToEnd.value || !accepted.value)) {
     return
   }
 
-  go(props.confirmTo)
+  confirmLoggedInRules()
 }
 
 function openContactDialog() {
@@ -112,19 +125,83 @@ function handleAgreeClick(event: MouseEvent) {
           :style="{ backgroundImage: `url(${ruleInfoBg})` }"
         >
           <div ref="rulesContent" class="entry-rules-card__rules" @scroll="updateRuleScrollProgress">
-            <img
-              class="entry-rules-card__rules-image"
-              :src="ruleFullContentUrl"
-              alt="活动规则完整内容"
-              @load="updateRuleScrollProgress"
-            />
-            <div class="sr-only">
-              <p v-for="text in ruleAccessibilityText" :key="text">{{ text }}</p>
-            </div>
+            <article class="entry-rules-card__rules-text" aria-label="活动规则完整内容">
+              <section v-if="!isLotteryRulesMode" class="entry-rules-card__section">
+                <h2>一、活动主题</h2>
+                <p class="entry-rules-card__theme">《像素筑梦，随心绘趣》</p>
+                <p><strong>内容规范：</strong>作品需积极健康，符合公序良俗及HPE企业文化，拒绝低俗、暴力或敏感题材。</p>
+                <p>
+                  <strong>主题诠释：</strong>以【像素风】【研学】【科技】【未来】为核心，利用传统方式和科技手段，构建自己想象中的未来世界。创作内容需和 HPE 品牌 Logo、品牌文化或品牌颜色有关。
+                </p>
+              </section>
+
+              <section class="entry-rules-card__section">
+                <h2>{{ isLotteryRulesMode ? '一' : '二' }}、活动时间</h2>
+                <p v-if="!isLotteryRulesMode"><strong>1. 上传作品、投票、游戏挑战时间：</strong><span>6月26日9:00-7月9日17:00</span></p>
+                <p><strong>{{ isLotteryRulesMode ? '1' : '2' }}. 抽奖时间：</strong>【手有余香奖】和【逐梦乐园奖】将于<span>7月10日9:00开启</span>；</p>
+                <p>
+                  <strong>{{ isLotteryRulesMode ? '2' : '3' }}. 抽奖结果公布时间：</strong>【手有余香奖】和【逐梦乐园奖】中奖结果将在<span>7月10日17:00</span>在页面内公示。
+                </p>
+              </section>
+
+              <section v-if="isLotteryRulesMode" class="entry-rules-card__section">
+                <h2>二、抽奖资格</h2>
+                <p><strong>1. 手有余香奖：</strong>为他人投票即可获得参与资格，投票次数越多，中奖率越高</p>
+                <p><strong>2. 逐梦乐园奖：</strong>同时参加才艺大赛、线上小游戏，并为他人投票可获得参与资格</p>
+              </section>
+
+              <section v-if="!isLotteryRulesMode" class="entry-rules-card__section">
+                <h2>三、报名条件</h2>
+                <p>1. HPE中国在职的正式员工及实习生；</p>
+                <p>2. 本次报名以员工号和邮箱为校验条件；</p>
+                <p>3. 参赛者需要以家庭为单位参与报名，一个员工号只能绑定一名员工或一名子女，多子女家庭需提交证明材料申请多个名额。</p>
+              </section>
+
+              <section v-if="!isLotteryRulesMode" class="entry-rules-card__section">
+                <h2>四、才艺大赛</h2>
+                <p><strong>1. 传统赛道：</strong>传统纸质手绘、书法或数字绘画软件的原创作品，格式支持 JPG/JPEG/PNG，文件≤20MB；</p>
+                <p>
+                  <strong>2. AI赛道：</strong>使用AIGC工具，通过提示词生成的艺术作品，包括但不限于图片、视频、音频，格式支持 JPG/JPEG/PNG/MP3/MP4，文件≤20MB，推荐但不限于以下工具：豆包、腾讯元宝、即梦、可灵、小云雀、哩布哩布；
+                </p>
+                <p>
+                  <strong>3. 提交作品：</strong>本次才艺大赛共分为四个赛道，分别是儿童组传统创作、儿童组AI创作、员工组传统创作、员工组AI创作，每个账号只可在一个赛道上传一幅作品；
+                </p>
+                <p><strong>4. 投票规则：</strong>每位参赛者每天登录可获得5票，且最多一天给一副作品投3票；</p>
+                <p>
+                  <strong>5. 获奖规则：</strong>各赛道前15名将获得【才艺大赛奖】奖品一份，已上传作品但未获得【才艺大赛奖】且在游戏挑战中未获奖的参与者将获得【阳光普照奖】一份。
+                </p>
+              </section>
+
+              <section v-if="!isLotteryRulesMode" class="entry-rules-card__section">
+                <h2>五、游戏挑战</h2>
+                <p>
+                  <strong>1. 游戏玩法：</strong>控制小人在未来城市的街头奔跑，左右移动拾取道具，躲避障碍；奔跑的距离越长，得分越多，奔跑的速度会越来越快；拾到道具可完成加速、无敌、加分等奖励；碰到障碍三次则游戏结束。具体玩法可看游戏页面的【游戏规则】。
+                </p>
+                <p><strong>2. 获奖规则：</strong>活动结束后排行榜前10的可获得【线上小游戏奖】一份。</p>
+              </section>
+
+              <section v-if="!isLotteryRulesMode" class="entry-rules-card__section">
+                <h2>六、个人中心</h2>
+                <p>
+                  <strong>1. </strong>个人中心包括【我的作品】、【抽奖中心】、【我的奖品】，【我的作品】可以查看自己的作品投票情况，调整作品信息；【抽奖中心】可以抽取手有余香奖和逐梦乐园奖；【我的奖品】可以查看自己的获奖情况；
+                </p>
+                <p><strong>2. 阳光普照奖：</strong>同时参加才艺大赛和线上小游戏，且两项活动均未获奖的参赛者，可领取阳光普照奖一份；</p>
+                <p>
+                  <strong>3. 手有余香奖：</strong>为他人投票即可获得参与资格，投票次数越多，中奖率越高，<span>7月10日9:00</span>参与抽奖，抽中自动获得；
+                </p>
+                <p>
+                  <strong>4. 逐梦乐园奖：</strong>同时参加才艺大赛、线上小游戏，并为他人投票可获得参与资格，<span>7月10日9:00</span>参与抽奖，抽中自动获得，奖品兑奖有效期至<span>2027年7月31日</span>；
+                </p>
+                <p>
+                  <strong>5. 奖品领取：</strong>员工需在个人中心页、选择奖品领取方式并填写相应的信息，信息提交日期截止<span>7月10日17:00</span>。
+                </p>
+                <p>本活动最终解释权归HPE项目组所有，如有疑问请咨询（hpechina.employeecommunications@hpe.com），工作人员将尽快为您答复。</p>
+              </section>
+            </article>
           </div>
 
           <label
-            v-if="requiresReadAgreement"
+            v-if="shouldShowReadAgreement"
             class="entry-rules-card__agree"
             :class="{ 'entry-rules-card__agree--locked': !hasReadToEnd }"
             @click="handleAgreeClick"
@@ -152,7 +229,7 @@ function handleAgreeClick(event: MouseEvent) {
           确认
         </button>
 
-        <div v-if="authStore.isLoggedIn" class="entry-rules-card__actions">
+        <div v-if="authStore.isLoggedIn && !isLotteryRulesMode" class="entry-rules-card__actions">
           <button
             class="entry-rules-card__minor-button"
             type="button"
@@ -230,7 +307,7 @@ function handleAgreeClick(event: MouseEvent) {
 
 .entry-rules-stage__logo {
   display: block;
-  width: clamp(116px, 18.3vw, 172px);
+  width: clamp(80px, 15vw, 172px);
   height: auto;
   user-select: none;
   -webkit-user-drag: none;
@@ -248,15 +325,15 @@ function handleAgreeClick(event: MouseEvent) {
 }
 
 .entry-rules-card--logged-in {
-  padding-right: clamp(24px, 8vw, 150px);
-  padding-left: clamp(24px, 8vw, 150px);
+  padding-right: clamp(24px, 10vw, 150px);
+  padding-left: clamp(24px, 10vw, 150px);
   transform: translateY(clamp(-22px, -2.2dvh, -10px));
 }
 
 .entry-rules-card__title {
   position: relative;
   z-index: 2;
-  width: min(calc(var(--stage-width) * 0.44), 413px);
+  width: min(calc(var(--stage-width) * 0.4), 413px);
   aspect-ratio: 413 / 162;
   margin-bottom: clamp(-48px, -5vw, -26px);
   background-position: center;
@@ -265,15 +342,15 @@ function handleAgreeClick(event: MouseEvent) {
 }
 
 .entry-rules-card--logged-in .entry-rules-card__title {
-  width: min(calc(var(--stage-width) * 0.44), 413px);
-  margin-bottom: clamp(-48px, -5vw, -26px);
+  width: min(calc(var(--stage-width) * 0.4), 413px);
+  margin-bottom: clamp(-51px, -11vw, -26px);
 }
 
 .entry-rules-card__popup {
   position: relative;
   z-index: 1;
-  width: min(calc(var(--stage-width) * 0.69), 649px);
-  aspect-ratio: 649 / 1099;
+  width: 100%;
+  aspect-ratio: 649 / 860;
   margin-top: clamp(6px, 1vw, 14px);
   background-position: center;
   background-repeat: no-repeat;
@@ -281,7 +358,7 @@ function handleAgreeClick(event: MouseEvent) {
 }
 
 .entry-rules-card--logged-in .entry-rules-card__popup {
-  width: min(calc(var(--stage-width) * 0.69), 649px);
+  width: 100%;
   margin-top: clamp(6px, 1vw, 14px);
 }
 
@@ -306,7 +383,7 @@ function handleAgreeClick(event: MouseEvent) {
   justify-content: center;
   gap: clamp(10px, 2vw, 18px);
   color: #064cff;
-  font-size: clamp(17px, 3.2vw, 31px);
+  font-size: clamp(17px, calc(var(--stage-width) * 0.032), 31px);
   font-weight: 900;
   line-height: 1.2;
   cursor: pointer;
@@ -325,24 +402,51 @@ function handleAgreeClick(event: MouseEvent) {
   scrollbar-width: thin;
 }
 
-.entry-rules-card__rules-image {
-  display: block;
-  width: 100%;
-  height: auto;
-  user-select: none;
-  -webkit-user-drag: none;
+.entry-rules-card__rules-text {
+  display: grid;
+  gap: clamp(11px, calc(var(--stage-width) * 0.021), 20px);
+  padding: 0 1.2% clamp(12px, 2vw, 20px) 0;
+  color: #000000;
+  font-size: clamp(16px, calc(var(--stage-width) * 0.032), 30px);
+  font-weight: 500;
+  line-height: 1.28;
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  white-space: nowrap;
-  border: 0;
-  clip: rect(0, 0, 0, 0);
+.entry-rules-card__section {
+  display: grid;
+  gap: clamp(3px, calc(var(--stage-width) * 0.007), 7px);
+}
+
+.entry-rules-card__section h2 {
+  margin: 0;
+  color: #006fff;
+  font-size: 1.08em;
+  font-weight: 900;
+  line-height: 1.16;
+}
+
+.entry-rules-card__section p {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.entry-rules-card__section strong {
+  font-weight: 900;
+  white-space: normal;
+}
+
+.entry-rules-card__section span {
+  color: #006fff;
+  white-space: normal;
+}
+
+.entry-rules-card__theme {
+  font-weight: 900;
 }
 
 .entry-rules-card__agree--locked {
@@ -383,13 +487,13 @@ function handleAgreeClick(event: MouseEvent) {
 }
 
 .entry-rules-card__confirm {
-  width: min(calc(var(--stage-width) * 0.72), 680px);
+  width: min(calc(var(--stage-width) * 0.7), 659px);
   aspect-ratio: 680 / 120;
   margin-top: clamp(18px, 3.4vw, 32px);
   padding: 0;
   color: #ffffff;
   cursor: pointer;
-  font-size: clamp(25px, 5vw, 48px);
+  font-size: clamp(25px, calc(var(--stage-width) * 0.05), 48px);
   font-weight: 900;
   line-height: 1;
   background-color: transparent;
@@ -397,15 +501,10 @@ function handleAgreeClick(event: MouseEvent) {
   background-repeat: no-repeat;
   background-size: 100% 100%;
   border: 0;
-  text-shadow:
-    0 3px 0 #05070d,
-    2px 0 0 #05070d,
-    -2px 0 0 #05070d,
-    0 -2px 0 #05070d;
 }
 
 .entry-rules-card--logged-in .entry-rules-card__confirm {
-  width: min(calc(var(--stage-width) * 0.72), 680px);
+  width: min(calc(var(--stage-width) * 0.7), 659px);
   margin-top: clamp(10px, 2.4vw, 22px);
 }
 
@@ -413,7 +512,7 @@ function handleAgreeClick(event: MouseEvent) {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: clamp(14px, 3vw, 30px);
-  width: min(calc(var(--stage-width) * 0.75), 570px);
+  width: min(calc(var(--stage-width) * 0.8), 570px);
   margin-top: clamp(14px, 2.8vw, 26px);
 }
 
@@ -423,7 +522,7 @@ function handleAgreeClick(event: MouseEvent) {
   min-height: clamp(50px, 10vw, 100px);
   padding: 0;
   color: #ffffff;
-  font-size: clamp(16px, 3.2vw, 30px);
+  font-size: clamp(16px, calc(var(--stage-width) * 0.032), 30px);
   font-weight: 900;
   line-height: 1;
   cursor: pointer;
@@ -432,11 +531,6 @@ function handleAgreeClick(event: MouseEvent) {
   background-repeat: no-repeat;
   background-size: 100% 100%;
   border: 0;
-  text-shadow:
-    0 3px 0 #05070d,
-    2px 0 0 #05070d,
-    -2px 0 0 #05070d,
-    0 -2px 0 #05070d;
 }
 
 .contact-dialog {
@@ -459,9 +553,9 @@ function handleAgreeClick(event: MouseEvent) {
   display: grid;
   justify-items: center;
   align-content: start;
-  width: min(calc(var(--stage-width) * 0.70), 649px);
+  width: min(calc(var(--stage-width) * 0.7), 659px);
   aspect-ratio: 649 / 653;
-  padding: 15.5% 11% 25%;
+  padding: 15.5% 10%;
   background-color: transparent;
   background-position: center;
   background-repeat: no-repeat;
@@ -479,7 +573,7 @@ function handleAgreeClick(event: MouseEvent) {
 .contact-dialog__title {
   margin: 0 0 clamp(14px, 2.8vw, 26px);
   color: #071962;
-  font-size: clamp(19px, 3.7vw, 34px);
+  font-size: clamp(19px, calc(var(--stage-width) * 0.037), 34px);
   font-weight: 900;
   line-height: 1.1;
   letter-spacing: 0;
@@ -489,7 +583,7 @@ function handleAgreeClick(event: MouseEvent) {
   max-width: 100%;
   margin: 0;
   color: #064cff;
-  font-size: clamp(17px, 3.45vw, 32px);
+  font-size: clamp(17px, calc(var(--stage-width) * 0.0345), 32px);
   font-weight: 900;
   line-height: 1.12;
   letter-spacing: 0;
@@ -499,7 +593,7 @@ function handleAgreeClick(event: MouseEvent) {
 .contact-dialog__button {
   position: absolute;
   left: 50%;
-  bottom: 10.5%;
+  bottom: 7%;
   display: grid;
   place-items: center;
   width: min(58%, 330px);
@@ -507,20 +601,27 @@ function handleAgreeClick(event: MouseEvent) {
   margin: 0;
   padding: 0;
   color: #ffffff;
-  font-size: clamp(24px, 5.2vw, 46px);
+  font-size: clamp(24px, calc(var(--stage-width) * 0.052), 46px);
   font-weight: 900;
+  line-height: 1;
   cursor: pointer;
   background-color: transparent;
   background-position: center;
   background-repeat: no-repeat;
   background-size: 100% 100%;
   border: 0;
-  text-shadow:
-    0 3px 0 #05070d,
-    2px 0 0 #05070d,
-    -2px 0 0 #05070d,
-    0 -2px 0 #05070d;
   transform: translateX(-50%);
+  transition:
+    filter 180ms ease,
+    transform 180ms ease;
+}
+
+.contact-dialog__button:hover {
+  filter: brightness(1.04) drop-shadow(0 8px 14px rgba(0, 68, 255, 0.2));
+}
+
+.contact-dialog__button:active {
+  transform: translateX(-50%) translateY(2px) scale(0.99);
 }
 
 @media (min-aspect-ratio: 3 / 4) {

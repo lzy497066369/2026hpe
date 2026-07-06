@@ -23,7 +23,7 @@ export const worksRoutes: RouteRecordRaw[] = [
     path: '/works/submit/ai',
     name: 'work-submit-ai',
     component: () => import('@/pages/works/WorkSubmitAiPage.vue'),
-    meta: { title: '上传作品（智能创作）', requiresAuth: true },
+    meta: { title: '上传作品（AI 创作）', requiresAuth: true },
   },
   {
     path: '/works/detail',

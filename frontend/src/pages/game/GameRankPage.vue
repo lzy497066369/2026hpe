@@ -7,6 +7,7 @@ import firstUrl from '@/assets/image/game/ranking/net1.png'
 import secondUrl from '@/assets/image/game/ranking/net2.png'
 import thirdUrl from '@/assets/image/game/ranking/net3.png'
 import listItemUrl from '@/assets/image/game/ranking/net-itm.png'
+import listItemSecondaryUrl from '@/assets/image/game/ranking/net-itm-2.png'
 import mineUrl from '@/assets/image/game/ranking/my-net.png'
 import rankTitleUrl from '@/assets/image/game/ranking/title.png'
 import replayButtonUrl from '@/assets/image/game/ranking/zaiwanyici.png'
@@ -14,26 +15,31 @@ import homeButtonUrl from '@/assets/image/game/ranking/fanhuishouye.png'
 import tableHeadUrl from '@/assets/image/game/ranking/tr.png'
 import { getGameRankings } from '@/services/modules/game'
 import { useActivityStore } from '@/stores/activity'
+import { useAuthStore } from '@/stores/auth'
 import type { GameRankingItem, GameRecord } from '@/types/game'
 
 const router = useRouter()
 const activityStore = useActivityStore()
+const authStore = useAuthStore()
+const RANKING_LIMIT = 30
 const onlineRankings = shallowRef<GameRankingItem[]>([])
 const apiMineRecord = shallowRef<GameRankingItem | null>(null)
+const currentNickname = computed(() => activityStore.loginForm.nickname.trim() || authStore.user?.nickname?.trim() || '')
+const currentEmployeeNo = computed(() => activityStore.loginForm.employeeNo.trim() || authStore.user?.employeeNo || '')
 
 const localRankings = computed<GameRankingItem[]>(() =>
   activityStore.rankedGameRecords.map((record) => ({
     rank: record.rank,
-    userId: record.id,
-    nickname: activityStore.loginForm.nickname || '挑战者',
-    employeeNo: activityStore.loginForm.employeeNo,
+    userId: record.userId || record.id,
+    nickname: record.nickname?.trim() || currentNickname.value,
+    employeeNo: record.employeeNo || currentEmployeeNo.value,
     distance: record.distance,
     score: record.score,
     duration: record.duration,
   })),
 )
 
-const rankingItems = computed(() => (onlineRankings.value.length > 0 ? onlineRankings.value : localRankings.value).slice(0, 10))
+const rankingItems = computed(() => (onlineRankings.value.length > 0 ? onlineRankings.value : localRankings.value).slice(0, RANKING_LIMIT))
 const mineRecord = computed<GameRankingItem | null>(() => {
   if (apiMineRecord.value) {
     return apiMineRecord.value
@@ -41,23 +47,24 @@ const mineRecord = computed<GameRankingItem | null>(() => {
 
   const latest = activityStore.latestGameRecord
   if (latest) {
-    const localMatch = localRankings.value.find((item) => item.userId === latest.id)
+    const latestUserId = latest.userId || latest.id
+    const localMatch = localRankings.value.find((item) => item.userId === latestUserId)
     if (localMatch) {
       return localMatch
     }
 
     return {
-      rank: latest.rank || findLocalRank(latest.id),
-      userId: latest.id,
-      nickname: activityStore.loginForm.nickname?.trim() || '挑战者',
-      employeeNo: activityStore.loginForm.employeeNo,
+      rank: latest.rank || findLocalRank(latestUserId),
+      userId: latestUserId,
+      nickname: latest.nickname?.trim() || currentNickname.value,
+      employeeNo: latest.employeeNo || currentEmployeeNo.value,
       distance: latest.distance,
       score: latest.score,
       duration: latest.duration,
     }
   }
 
-  return localRankings.value.find((item) => item.userId === activityStore.latestGameRecord?.id) ?? null
+  return null
 })
 onMounted(() => {
   void loadRankings()
@@ -67,8 +74,8 @@ async function loadRankings() {
   apiMineRecord.value = null
 
   try {
-    const response = await getGameRankings(10)
-    onlineRankings.value = response.data.items.slice(0, 10)
+    const response = await getGameRankings(RANKING_LIMIT)
+    onlineRankings.value = response.data.items.slice(0, RANKING_LIMIT)
     apiMineRecord.value = normalizeMine(response.data.mine)
   } catch {
     onlineRankings.value = []
@@ -82,18 +89,18 @@ function normalizeMine(mine: GameRecord | null | undefined) {
 
   return {
     ...mine,
-    userId: mine.id,
-    employeeNo: activityStore.loginForm.employeeNo,
-    nickname: activityStore.loginForm.nickname?.trim() || '挑战者',
+    userId: mine.userId || mine.id,
+    employeeNo: mine.employeeNo || currentEmployeeNo.value,
+    nickname: mine.nickname?.trim() || currentNickname.value,
   }
 }
 
-function findLocalRank(id?: string) {
-  if (!id) {
+function findLocalRank(userId?: string) {
+  if (!userId) {
     return 0
   }
 
-  const index = localRankings.value.findIndex((item) => item.userId === id)
+  const index = localRankings.value.findIndex((item) => item.userId === userId)
   return index >= 0 ? index + 1 : 0
 }
 
@@ -114,7 +121,7 @@ function getRankVisual(rank: number) {
     return thirdUrl
   }
 
-  return listItemUrl
+  return rank <= 10 ? listItemUrl : listItemSecondaryUrl
 }
 
 function getDisplayRank(item: GameRankingItem, index: number) {
@@ -233,7 +240,7 @@ function getRowKey(item: GameRankingItem, index: number) {
 .game-rank-header {
   display: grid;
   justify-items: center;
-  padding: clamp(62px, 7.2dvh, 92px) 0 0;
+  padding: clamp(10px, 1dvh, 92px) 0 0;
 }
 
 .game-rank-title {
@@ -245,13 +252,15 @@ function getRowKey(item: GameRankingItem, index: number) {
 }
 
 .game-rank-table-head {
+
   display: grid;
   grid-template-columns: 28% minmax(0, 1fr) 28%;
   align-items: center;
-  width: min(69.6%, 656px);
+  width: min(80%, 656px);
   min-height: calc(min(var(--stage-width) * 0.696, 656px) * 77 / 660);
   padding: 0;
-  margin: clamp(-2px, -0.2dvh, 0px) auto 0;
+  margin: 0 auto;
+  margin-top: 10px;
   background-position: center;
   background-repeat: no-repeat;
   background-size: 100% 100%;
@@ -261,20 +270,28 @@ function getRowKey(item: GameRankingItem, index: number) {
 .game-rank-list {
   display: grid;
   align-content: start;
-  gap: clamp(4px, 0.55dvh, 7px);
-  width: min(68.8%, 650px);
+  gap: 0;
+  width: min(80%, 650px);
   min-height: 0;
   margin: 0 auto;
-  padding: clamp(7px, 0.9dvh, 12px) 0 0;
-  overflow: hidden;
+  padding: clamp(7px, 0.9dvh, 12px) 0 clamp(8px, 0.95dvh, 12px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.game-rank-list::-webkit-scrollbar {
+  display: none;
 }
 
 .game-rank-row {
   display: grid;
-  grid-template-columns: 28% minmax(0, 1fr) 28%;
+  grid-template-columns: 70px 1fr 65px;
   align-items: center;
   width: 100%;
-  min-height: calc(min(var(--stage-width) * 0.688, 650px) * 85 / 660);
+  min-height: calc(min(var(--stage-width) * 0.65, 650px) * 85 / 660);
   padding: 0 clamp(26px, 4.7vw, 45px);
   color: #0d1052;
   background-position: center;
@@ -297,11 +314,16 @@ function getRowKey(item: GameRankingItem, index: number) {
 .game-rank-row__score strong {
   width: 100%;
   color: inherit;
-  font-size: clamp(16px, 3.0vw, 22px);
+  font-size: clamp(16px, calc(var(--stage-width) * 0.03), 22px);
   font-weight: 950;
   line-height: 1;
   text-align: right;
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.36);
+}
+
+.game-rank-row__rank strong{
+
+  text-align: left;
+  margin-left: 10px;
 }
 
 .game-rank-row__name {
@@ -312,13 +334,11 @@ function getRowKey(item: GameRankingItem, index: number) {
 .game-rank-row__name span {
   overflow: hidden;
   color: #111454;
-  font-size: clamp(16px, 3.5vw, 22px);
+  font-size: clamp(16px, calc(var(--stage-width) * 0.035), 22px);
   font-weight: 950;
   line-height: 1.05;
   text-align: center;
-  text-overflow: ellipsis;
   white-space: nowrap;
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.34);
 }
 
 .game-rank-mine {
@@ -332,13 +352,9 @@ function getRowKey(item: GameRankingItem, index: number) {
 .game-rank-mine__label {
   margin: 0 0 clamp(2px, 0.35dvh, 4px) clamp(6px, 1.1vw, 10px);
   color: #ffe141;
-  font-size: clamp(20px, 4.2vw, 39px);
+  font-size: clamp(20px, calc(var(--stage-width) * 0.042), 39px);
   font-weight: 950;
   line-height: 0.95;
-  text-shadow:
-    0 2px 0 #0b2872,
-    0 4px 0 #ffffff,
-    0 6px 0 rgba(18, 9, 74, 0.45);
 }
 
 .game-rank-mine__content {
@@ -356,22 +372,16 @@ function getRowKey(item: GameRankingItem, index: number) {
 
 .game-rank-mine__rank {
   color: #ffeb35;
-  font-size: clamp(25px, 5vw, 47px);
+  font-size: clamp(25px, calc(var(--stage-width) * 0.05), 47px);
   font-weight: 950;
   text-align: center;
-  text-shadow:
-    0 3px 0 #7f3b16,
-    0 5px 0 rgba(24, 8, 68, 0.28);
 }
 
 .game-rank-mine__score {
   color: #ffef69;
-  font-size: clamp(24px, 4.7vw, 44px);
+  font-size: clamp(24px, calc(var(--stage-width) * 0.047), 44px);
   font-weight: 950;
   text-align: center;
-  text-shadow:
-    0 3px 0 #7f4214,
-    0 5px 0 rgba(92, 29, 3, 0.36);
 }
 
 .game-rank-actions {
@@ -398,9 +408,6 @@ function getRowKey(item: GameRankingItem, index: number) {
   background-repeat: no-repeat;
   background-size: 100% 100%;
   border: 0;
-  text-shadow:
-    0 4px 0 rgba(86, 17, 86, 0.9),
-    0 7px 0 rgba(24, 8, 68, 0.34);
   filter: drop-shadow(0 clamp(5px, 0.9vw, 8px) 0 rgba(20, 12, 77, 0.46));
   transition:
     filter 150ms ease,
@@ -429,7 +436,7 @@ function getRowKey(item: GameRankingItem, index: number) {
 
 @media (min-aspect-ratio: 3 / 4) {
   .game-rank-stage {
-    --stage-width: min(calc(100dvh * 941 / 1671), 941px);
+    --stage-width: min(calc(100dvh * 941 / 1672), 941px);
   }
 }
 

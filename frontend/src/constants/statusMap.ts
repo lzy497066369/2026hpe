@@ -12,8 +12,8 @@ export const registrationAuditStatusText: Record<RegistrationAuditStatus, string
 
 export const workAuditStatusText: Record<WorkAuditStatus, string> = {
   draft: '草稿',
-  submitted: '已提交',
-  under_review: '审核中',
+  submitted: '正在审核',
+  under_review: '正在审核',
   approved: '审核通过',
   rejected: '审核驳回',
   published: '已展示',

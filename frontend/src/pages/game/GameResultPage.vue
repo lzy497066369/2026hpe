@@ -6,13 +6,14 @@ import bgUrl from '@/assets/image/game/bg.png'
 import panelUrl from '@/assets/image/game/end-puop.png'
 import returnButtonUrl from '@/assets/image/game/return-bg.png'
 import replayButtonUrl from '@/assets/image/game/zailaiyiju.png'
+import rankingButtonUrl from '@/assets/image/game/ranking-list-bottom.png'
 import { useActivityStore } from '@/stores/activity'
 import { getAppErrorMessage, showAppError, showAppSuccess } from '@/utils/message'
 
 const router = useRouter()
 const activityStore = useActivityStore()
 
-const record = computed(() => activityStore.latestGameRecord)
+const record = computed(() => activityStore.currentGameRecord ?? activityStore.latestGameRecord)
 const score = computed(() => record.value?.score ?? 0)
 const hasRecord = computed(() => record.value !== null)
 const shouldShowRetrySync = computed(
@@ -84,9 +85,13 @@ async function retrySyncRecord() {
           aria-label="再来一局"
           @click="go('/game/play')"
         />
-        <button class="game-result-action game-result-action--rank" type="button" @click="go('/game/rank')">
-          查看排行
-        </button>
+        <button
+          class="game-result-action game-result-action--image"
+          :style="{ backgroundImage: `url(${rankingButtonUrl})` }"
+          type="button"
+          aria-label="排行榜"
+          @click="go('/game/rank')"
+        />
         <button
           class="game-result-action game-result-action--image"
           :style="{ backgroundImage: `url(${returnButtonUrl})` }"
@@ -136,12 +141,11 @@ async function retrySyncRecord() {
 
 .game-result-panel {
   position: relative;
-  align-self: end;
+  align-self: center;
   display: block;
   width: min(68.2%, 641px);
   aspect-ratio: 641 / 538;
   padding: 0;
-  margin-bottom: clamp(22px, 2.9dvh, 49px);
   color: #ffffff;
   text-align: center;
   background-position: center;
@@ -172,21 +176,17 @@ async function retrySyncRecord() {
 
 .game-result-title {
   color: #fff6b7;
-  font-size: clamp(32px, 6.6vw, 62px);
+  font-size: clamp(32px, calc(var(--stage-width) * 0.066), 62px);
   font-weight: 950;
   line-height: 1;
-  text-shadow:
-    0 4px 0 #153e9b,
-    0 7px 0 rgba(7, 16, 77, 0.46);
 }
 
 .game-result-caption {
   margin-top: clamp(28px, 4.4dvh, 74px);
   color: #e9f7ff;
-  font-size: clamp(25px, 5.3vw, 50px);
+  font-size: clamp(25px, calc(var(--stage-width) * 0.053), 50px);
   font-weight: 950;
   line-height: 1;
-  text-shadow: 0 3px 0 #0c2f8a;
 }
 
 .game-result-score {
@@ -197,13 +197,10 @@ async function retrySyncRecord() {
   max-width: 76%;
   overflow: hidden;
   color: #ffdc4b;
-  font-size: clamp(54px, 13.2vw, 124px);
+  font-size: clamp(54px, calc(var(--stage-width) * 0.1), 124px);
   font-weight: 950;
-  line-height: 0.82;
+  line-height: 1.5;
   text-overflow: ellipsis;
-  text-shadow:
-    0 5px 0 #bc511c,
-    0 9px 0 rgba(40, 14, 72, 0.42);
   transform: translate(-50%, -50%);
   white-space: nowrap;
 }
@@ -214,10 +211,9 @@ async function retrySyncRecord() {
   left: 50%;
   margin-top: 0;
   color: #fff8cb;
-  font-size: clamp(18px, 3.8vw, 36px);
+  font-size: clamp(18px, calc(var(--stage-width) * 0.038), 36px);
   font-weight: 950;
   line-height: 1;
-  text-shadow: 0 3px 0 #1741a4;
   transform: translateX(-50%);
 }
 
@@ -228,10 +224,9 @@ async function retrySyncRecord() {
   width: 76%;
   margin-top: 0;
   color: rgba(255, 255, 255, 0.86);
-  font-size: clamp(12px, 2.5vw, 23px);
+  font-size: clamp(12px, calc(var(--stage-width) * 0.025), 23px);
   font-weight: 900;
   line-height: 1.25;
-  text-shadow: 0 2px 0 #18317d;
   transform: translateX(-50%);
 }
 
@@ -242,8 +237,8 @@ async function retrySyncRecord() {
   min-height: clamp(36px, 6.4vw, 60px);
   padding: 0 clamp(18px, 3.8vw, 36px);
   margin-top: 0;
-  color: #ffeb65;
-  font-size: clamp(16px, 3vw, 28px);
+  color: #ffffff;
+  font-size: clamp(16px, calc(var(--stage-width) * 0.03), 28px);
   font-weight: 950;
   cursor: pointer;
   background: rgba(15, 34, 122, 0.82);
@@ -252,14 +247,17 @@ async function retrySyncRecord() {
     0 clamp(4px, 0.8vw, 7px) 0 #07135d,
     inset 0 0 0 clamp(1px, 0.32vw, 3px) #285fe0;
   transform: translateX(-50%);
+  transition:
+    filter 150ms ease,
+    transform 150ms ease;
 }
 
 .game-result-actions {
   display: grid;
   justify-items: center;
   gap: clamp(16px, 2.3dvh, 39px);
-  width: min(51%, 479px);
-  padding-bottom: clamp(46px, 7.1dvh, 119px);
+  width: min(62%, 479px);
+  padding-bottom: clamp(46px, 10dvh, 119px);
 }
 
 .game-result-action {
@@ -269,7 +267,7 @@ async function retrySyncRecord() {
   min-height: calc(min(var(--stage-width) * 0.51, 479px) * 153 / 479);
   padding: 0 clamp(20px, 4vw, 38px);
   color: #ffffff;
-  font-size: clamp(30px, 6.1vw, 57px);
+  font-size: clamp(30px, calc(var(--stage-width) * 0.061), 57px);
   font-weight: 950;
   line-height: 1;
   cursor: pointer;
@@ -278,24 +276,9 @@ async function retrySyncRecord() {
   background-repeat: no-repeat;
   background-size: 100% 100%;
   border: 0;
-  text-shadow:
-    0 4px 0 #1640a1,
-    0 7px 0 rgba(7, 16, 77, 0.44);
   transition:
     filter 150ms ease,
     transform 150ms ease;
-}
-
-.game-result-action--rank {
-  color: #ffffff;
-  background:
-    linear-gradient(180deg, #ff9d3d 0%, #f35f23 54%, #be2f13 100%);
-  border: clamp(4px, 0.82vw, 8px) solid #fff8bd;
-  border-radius: clamp(18px, 3.3vw, 31px);
-  box-shadow:
-    0 clamp(8px, 1.2vw, 12px) 0 #6f1b4f,
-    inset 0 clamp(5px, 0.9vw, 8px) 0 rgba(255, 255, 255, 0.36),
-    inset 0 clamp(-8px, -0.9vw, -5px) 0 rgba(75, 18, 86, 0.32);
 }
 
 .game-result-action:hover,
@@ -334,7 +317,7 @@ async function retrySyncRecord() {
 
 @media (min-aspect-ratio: 3 / 4) {
   .game-result-stage {
-    --stage-width: min(calc(100dvh * 941 / 1671), 941px);
+    --stage-width: min(calc(100dvh * 941 / 1672), 941px);
   }
 }
 
@@ -345,12 +328,12 @@ async function retrySyncRecord() {
   }
 
   .game-result-score {
-    font-size: clamp(62px, 13.4vw, 126px);
+    font-size: clamp(62px, calc(var(--stage-width) * 0.134), 126px);
   }
 
   .game-result-actions {
     gap: clamp(9px, 1.5dvh, 16px);
-    width: min(42%, 395px);
+    width: min(50%, 395px);
     padding-bottom: clamp(24px, 4.2dvh, 42px);
   }
 }

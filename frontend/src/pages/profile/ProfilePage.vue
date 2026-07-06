@@ -6,12 +6,13 @@ import logoUrl from '@/assets/image/logo.png'
 import bgUrl from '@/assets/image/common/work-page-bg.png'
 import footerButtonUrl from '@/assets/image/common/buttom-bg-5.png'
 import footerWideButtonUrl from '@/assets/image/common/buttom-bg.png'
-import submitButtonUrl from '@/assets/image/common/buttom-bg.png'
+import contactDialogBgUrl from '@/assets/image/common/pop-up-bg.png'
 import returnButtonUrl from '@/assets/image/common/buttom-bg-4.png'
+import approvedIconUrl from '@/assets/image/more-available/through-ok.png'
+import underReviewIconUrl from '@/assets/image/more-available/Under-ok.png'
 import avatarFrameUrl from '@/assets/image/mine/head-avatar.png'
 import baseInfoBgUrl from '@/assets/image/mine/head-bg.png'
-import pickupClaimPanelBgUrl from '@/assets/image/mine/lingqu-bg.png'
-import shippingClaimPanelBgUrl from '@/assets/image/mine/lingqu-bg-2.png'
+import giftReceiveUrl from '@/assets/image/mine/jiangpinlingqufangshi.png'
 import lotteryCenterUrl from '@/assets/image/mine/choujiangzhongxin.png'
 import myPrizeUrl from '@/assets/image/mine/wodejiangpin.png'
 import myWorkUrl from '@/assets/image/mine/my-work.png'
@@ -20,13 +21,19 @@ import { getAppErrorMessage, showAppError, showAppSuccess } from '@/utils/messag
 
 const router = useRouter()
 const activityStore = useActivityStore()
-const isSubmitting = shallowRef(false)
+const isCheckingStatus = shallowRef(false)
+const showContactDialog = shallowRef(false)
+const statusDialog = shallowRef<'approved' | 'under-review' | null>(null)
 
 onMounted(() => {
   void activityStore.bootstrap().finally(syncClaimDefaults)
 })
 
-const displayName = computed(() => activityStore.profileSummary?.name || activityStore.loginForm.nickname || 'HPE 伙伴')
+const displayName = computed(() => activityStore.loginForm.nickname  || activityStore.profileSummary?.name ||   'HPE 伙伴')
+const avatarInitial = computed(() => {
+  const source = displayName.value.trim() || employeeNo.value.trim()
+  return source.charAt(0).toUpperCase()
+})
 const employeeNo = computed(() => activityStore.loginForm.employeeNo || '未登录')
 const email = computed(() => activityStore.loginForm.email || '待填写')
 const registrationLabel = computed(() => {
@@ -41,8 +48,12 @@ const registrationLabel = computed(() => {
   return '未提交'
 })
 const votedCount = computed(() => Math.max(0, 5 - activityStore.votesToday))
-const isShippingClaim = computed(() => activityStore.profileForm.claimType === 'shipping')
-const claimPanelBgUrl = computed(() => (isShippingClaim.value ? shippingClaimPanelBgUrl : pickupClaimPanelBgUrl))
+const statusDialogLabel = computed(() => (statusDialog.value === 'approved' ? '审核通过' : '审核中'))
+const statusDialogIconUrl = computed(() => (statusDialog.value === 'approved' ? approvedIconUrl : underReviewIconUrl))
+const statusDialogIconClass = computed(() => ({
+  'profile-status-dialog__icon--approved': statusDialog.value === 'approved',
+  'profile-status-dialog__icon--under-review': statusDialog.value === 'under-review',
+}))
 
 watch(
   () => [activityStore.profileSummary, activityStore.loginForm.employeeNo],
@@ -79,45 +90,37 @@ function syncClaimDefaults() {
   }
 }
 
-async function submitClaimForm() {
-  isSubmitting.value = true
+function go(path: string) {
+  void router.push(path)
+}
+
+async function checkRegistrationStatus() {
+  if (isCheckingStatus.value) {
+    return
+  }
+
+  isCheckingStatus.value = true
 
   try {
-    if (isShippingClaim.value) {
-      await activityStore.saveProfile({
-        claimType: 'shipping',
-        receiverName: activityStore.profileForm.receiverName,
-        receiverPhone: activityStore.profileForm.receiverPhone,
-        receiverAddress: activityStore.profileForm.receiverAddress,
-        pickupName: activityStore.profileForm.pickupName ?? '',
-        pickupPhone: activityStore.profileForm.pickupPhone ?? '',
-        pickupEmployeeNo: activityStore.profileForm.pickupEmployeeNo ?? '',
-        pickupRemark: activityStore.profileForm.pickupRemark ?? '',
-      })
-      showAppSuccess('邮寄信息已保存')
-      return
-    }
-
-    await activityStore.saveProfile({
-      claimType: 'pickup',
-      receiverName: activityStore.profileForm.receiverName,
-      receiverPhone: activityStore.profileForm.receiverPhone,
-      receiverAddress: activityStore.profileForm.receiverAddress,
-      pickupName: activityStore.profileForm.pickupName ?? '',
-      pickupPhone: activityStore.profileForm.pickupPhone ?? '',
-      pickupEmployeeNo: activityStore.profileForm.pickupEmployeeNo ?? '',
-      pickupRemark: activityStore.profileForm.pickupRemark ?? '',
-    })
-    showAppSuccess('现场领取信息已保存')
+    const status = await activityStore.loadRegistrationStatus({ applicationType: 'extra_quota' })
+    statusDialog.value = status.auditStatus === 'approved' ? 'approved' : 'under-review'
   } catch (error) {
-    showAppError(getAppErrorMessage(error, '信息保存失败，请稍后重试'))
+    showAppError(getAppErrorMessage(error, '查询审核状态失败，请稍后重试'))
   } finally {
-    isSubmitting.value = false
+    isCheckingStatus.value = false
   }
 }
 
-function go(path: string) {
-  void router.push(path)
+function openContactDialog() {
+  showContactDialog.value = true
+}
+
+function closeContactDialog() {
+  showContactDialog.value = false
+}
+
+function closeStatusDialog() {
+  statusDialog.value = null
 }
 </script>
 
@@ -126,13 +129,12 @@ function go(path: string) {
     <section class="profile-stage" :style="{ backgroundImage: `url(${bgUrl})` }">
       <header class="profile-header">
         <img class="profile-header__logo" :src="logoUrl" alt="HPE" />
-        <button class="profile-return" type="button" :style="{ backgroundImage: `url(${returnButtonUrl})` }" @click="go('/home')">
-          返回首页
-        </button>
       </header>
 
       <section class="profile-base" :style="{ backgroundImage: `url(${baseInfoBgUrl})` }" aria-label="个人基础信息">
-        <img class="profile-base__avatar" :src="avatarFrameUrl" alt="" aria-hidden="true" />
+        <div class="profile-base__avatar" aria-label="用户头像占位">
+          <img class="profile-base__avatar-frame" :src="avatarFrameUrl" alt="" aria-hidden="true" />
+        </div>
         <div class="profile-base__identity">
           <strong>{{ displayName }}</strong>
           <span>{{ employeeNo }}</span>
@@ -173,50 +175,18 @@ function go(path: string) {
           aria-label="我的奖品"
           @click="go('/lottery/prizes')"
         />
+        <button
+          class="profile-image-button"
+          type="button"
+          :style="{ backgroundImage: `url(${giftReceiveUrl})` }"
+          aria-label="礼品接收方式"
+          @click="go('/profile/gift-receive')"
+        />
+        <button class="profile-return" type="button" :style="{ backgroundImage: `url(${returnButtonUrl})` }" @click="go('/home')">
+          返回首页
+        </button>
       </nav>
 
-      <form
-        class="profile-claim-form"
-        :class="{ 'profile-claim-form--shipping': isShippingClaim, 'profile-claim-form--pickup': !isShippingClaim }"
-        :style="{ backgroundImage: `url(${claimPanelBgUrl})` }"
-        aria-label="礼品接收方式"
-        @submit.prevent="submitClaimForm"
-      >
-        <div class="profile-claim-form__methods" role="radiogroup" aria-label="礼品接收方式">
-          <label class="profile-claim-form__method">
-            <input v-model="activityStore.profileForm.claimType" type="radio" value="shipping" />
-            <span>邮寄</span>
-          </label>
-          <label class="profile-claim-form__method">
-            <input v-model="activityStore.profileForm.claimType" type="radio" value="pickup" />
-            <span>现场领取</span>
-          </label>
-        </div>
-
-        <div class="profile-claim-form__fields">
-          <template v-if="isShippingClaim">
-            <input v-model="activityStore.profileForm.receiverName" placeholder="请输入姓名" />
-            <input v-model="activityStore.profileForm.receiverPhone" inputmode="tel" placeholder="请输入电话" />
-            <input v-model="activityStore.profileForm.receiverAddress" placeholder="请输入地址" />
-          </template>
-          <template v-else>
-            <input v-model="activityStore.profileForm.pickupName" placeholder="请输入姓名" />
-            <input v-model="activityStore.profileForm.pickupEmployeeNo" placeholder="请输入员工号" />
-          </template>
-        </div>
-
-        <button
-          class="profile-claim-form__submit"
-          type="submit"
-          :style="{ backgroundImage: `url(${submitButtonUrl})` }"
-          aria-label="确定"
-          :disabled="isSubmitting"
-        >
-          确定
-        </button>
-        <p class="profile-claim-form__deadline">*礼品接收方式填写时间截止到7月9日，<br />请在规定时间内提交信息</p>
-
-      </form>
 
       <div class="profile-footer-actions">
         <button
@@ -224,7 +194,7 @@ function go(path: string) {
           type="button"
           :style="{ backgroundImage: `url(${footerButtonUrl})` }"
           aria-label="联系项目组"
-          @click="go('/login?dialog=contact')"
+          @click="openContactDialog"
         >
           联系项目组
         </button>
@@ -241,11 +211,57 @@ function go(path: string) {
           class="profile-small-button"
           type="button"
           :style="{ backgroundImage: `url(${footerButtonUrl})` }"
-          :aria-label="registrationLabel"
-          @click="go('/registration/status')"
+          :aria-label="isCheckingStatus ? '查询中' : registrationLabel"
+          :disabled="isCheckingStatus"
+          @click="checkRegistrationStatus"
         >
-          查询审核状态
+          {{ isCheckingStatus ? '查询中' : '查询审核状态' }}
         </button>
+      </div>
+
+      <div v-if="showContactDialog" class="profile-contact-dialog" role="dialog" aria-modal="true" aria-label="项目组邮箱">
+        <button class="profile-contact-dialog__backdrop" type="button" aria-label="关闭弹框" @click="closeContactDialog" />
+
+        <section class="profile-contact-dialog__panel" :style="{ backgroundImage: `url(${contactDialogBgUrl})` }">
+          <div class="profile-contact-dialog__content">
+            <h2 class="profile-contact-dialog__title">项目组邮箱</h2>
+            <p class="profile-contact-dialog__email">hpechina.employeecommunications@hpe.com</p>
+          </div>
+          <button
+            class="profile-contact-dialog__button"
+            type="button"
+            :style="{ backgroundImage: `url(${footerWideButtonUrl})` }"
+            aria-label="确定"
+            @click="closeContactDialog"
+          >
+            确定
+          </button>
+        </section>
+      </div>
+
+      <div v-if="statusDialog" class="profile-status-dialog" role="dialog" aria-modal="true" :aria-label="statusDialogLabel">
+        <button class="profile-status-dialog__backdrop" type="button" aria-label="关闭弹框" @click="closeStatusDialog" />
+
+        <section class="profile-status-dialog__panel">
+          <img class="profile-status-dialog__bg" :src="contactDialogBgUrl" alt="" aria-hidden="true" />
+          <img
+            class="profile-status-dialog__icon"
+            :class="statusDialogIconClass"
+            :src="statusDialogIconUrl"
+            alt=""
+            aria-hidden="true"
+          />
+          <p class="profile-status-dialog__title">{{ statusDialogLabel }}</p>
+          <button
+            class="profile-status-dialog__confirm"
+            type="button"
+            :style="{ backgroundImage: `url(${footerWideButtonUrl})` }"
+            :aria-label="`确定${statusDialogLabel}`"
+            @click="closeStatusDialog"
+          >
+            确认
+          </button>
+        </section>
       </div>
     </section>
   </main>
@@ -275,10 +291,10 @@ function go(path: string) {
 
 .profile-header {
   position: absolute;
-  top: 2.6%;
-  left: 5.3%;
+  top: clamp(24px, 4.8vw, 45px);
+  left: clamp(24px, 4.6vw, 43px);
   z-index: 2;
-  right: 5.7%;
+  right: clamp(24px, 4.6vw, 43px);
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -286,20 +302,20 @@ function go(path: string) {
 
 .profile-header__logo {
   display: block;
-  width: calc(var(--stage-width) * 0.21);
+  width: clamp(80px, 15vw, 172px);
   user-select: none;
   -webkit-user-drag: none;
 }
 
 .profile-return {
+  z-index: 2;
   display: grid;
   place-items: center;
-  width: 34.2%;
-  aspect-ratio: 518 / 126;
-  margin-top: 0.7%;
+  width: 100%;
+  aspect-ratio: 400 / 70;
   padding: 0 0 0.04em;
   color: #ffffff;
-  font-size: clamp(19px, 4.1vw, 38px);
+  font-size: clamp(26px, calc(var(--stage-width) * 0.048), 64px);
   font-weight: 900;
   line-height: 1;
   cursor: pointer;
@@ -308,22 +324,15 @@ function go(path: string) {
   background-repeat: no-repeat;
   background-size: 100% 100%;
   border: 0;
-  text-shadow:
-    2px 0 0 #000000,
-    -2px 0 0 #000000,
-    0 2px 0 #000000,
-    0 -2px 0 #000000,
-    0 4px 0 rgba(0, 0, 0, 0.35);
 }
 
 .profile-base {
-  position: absolute;
-  top: 10%;
-  left: 16.9%;
+  position: relative;
+  margin: 0 auto;
+  margin-top: 15%;
   width: 70%;
-  aspect-ratio: 622 / 278;
+  aspect-ratio: 622 /350;
   box-sizing: border-box;
-  padding: 0;
   color: #071962;
   background-position: center;
   background-repeat: no-repeat;
@@ -332,21 +341,46 @@ function go(path: string) {
 
 .profile-base__avatar {
   position: absolute;
-  top: 19.8%;
-  left: 6.4%;
+  top: 11.4%;
+  left: 6.7%;
+  display: grid;
+  place-items: center;
+  width: 24.6%;
+  aspect-ratio: 1;
+}
+
+.profile-base__avatar-frame {
+  position: absolute;
+  inset: 0;
   display: block;
-  width: 25.8%;
-  height: auto;
+  width: 100%;
+  height: 100%;
   user-select: none;
   -webkit-user-drag: none;
 }
 
+.profile-base__avatar-initial {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 72%;
+  height: 72%;
+  color: #1166ff;
+  font-size: clamp(34px, calc(var(--stage-width) * 0.073), 68px);
+  font-weight: 900;
+  line-height: 1;
+  text-align: center;
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.94), rgba(228, 239, 255, 0.86));
+}
+
 .profile-base__identity {
   position: absolute;
-  top: 31.2%;
-  left: 36.1%;
+  top: 19.5%;
+  left: 36%;
   display: grid;
-  width: 24%;
+  width: 52%;
   min-width: 0;
   gap: clamp(4px, 1.05vw, 10px);
   color: #02175e;
@@ -356,7 +390,7 @@ function go(path: string) {
 .profile-base__identity strong {
   overflow: hidden;
   color: #1166ff;
-  font-size: clamp(16px, 3.45vw, 32px);
+  font-size: clamp(16px, calc(var(--stage-width) * 0.0345), 32px);
   line-height: 1;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -364,7 +398,7 @@ function go(path: string) {
 
 .profile-base__identity span {
   overflow: hidden;
-  font-size: clamp(12px, 2.45vw, 23px);
+  font-size: clamp(12px, calc(var(--stage-width) * 0.0245), 23px);
   line-height: 1.08;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -372,33 +406,36 @@ function go(path: string) {
 
 .profile-base__divider {
   position: absolute;
-  top: 18.5%;
-  left: 70%;
-  width: 0;
-  height: 63%;
-  border-left: 3px dotted rgba(18, 101, 255, 0.42);
+  bottom: 35%;
+  right: 8%;
+  left: 8%;
+  height: 0;
+  border-top: 3px dotted rgba(18, 101, 255, 0.42);
 }
 
 .profile-base__stats {
   position: absolute;
-  top: 18%;
-  right: 6.1%;
+  bottom: 6%;
+  right: 11.5%;
+  left: 11.5%;
   display: grid;
-  width: 23%;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-content: center;
+  align-items: start;
   min-width: 0;
-  gap: clamp(7px, 1.5vw, 14px);
+  gap: clamp(14px, calc(var(--stage-width) * 0.034), 32px);
   font-weight: 900;
 }
 
 .profile-base__stats span {
   display: grid;
+  justify-items: center;
   justify-content: center;
-  gap: 0.1em;
+  gap: 0.02em;
   min-width: 0;
   color: #031a62;
-  font-size: clamp(13px, 2.7vw, 25px);
-  line-height: 1.05;
+  font-size: clamp(14px, calc(var(--stage-width) * 0.029), 27px);
+  line-height: 1.2 ;
   text-align: center;
   white-space: nowrap;
 }
@@ -410,51 +447,45 @@ function go(path: string) {
 .profile-base__stats em {
   font: inherit;
   color: #f18d00;
-  font-size: 1.85em;
+  font-size: 1.65em;
   font-style: normal;
 }
 
 .profile-small-button {
   display: grid;
   place-items: center;
+  min-height: clamp(50px, 10vw, 100px);
   padding: 0;
   color: #ffffff;
+  font-size: clamp(16px, calc(var(--stage-width) * 0.032), 30px);
   font-weight: 900;
+  line-height: 1;
   cursor: pointer;
   background-color: transparent;
   background-position: center;
   background-repeat: no-repeat;
   background-size: 100% 100%;
   border: 0;
-  text-shadow:
-    2px 0 0 #000000,
-    -2px 0 0 #000000,
-    0 2px 0 #000000,
-    0 -2px 0 #000000,
-    0 4px 0 rgba(0, 0, 0, 0.35);
 }
 
 .profile-small-button {
   width: min(100%, calc(var(--stage-width) * 0.27));
   aspect-ratio: 254 / 104;
   padding-bottom: 0.08em;
-  font-size: clamp(15px, 2.5vw, 24px);
-  line-height: 1;
 }
 
 .profile-small-button--wide {
   width: min(100%, calc(var(--stage-width) * 0.36));
   aspect-ratio: 100 / 35;
-  font-size: clamp(16px, 2.55vw, 24px);
-  letter-spacing: -0.02em;
+  font-size: clamp(15px, calc(var(--stage-width) * 0.024), 23px);
+  letter-spacing: 0;
 }
 
 .profile-actions {
-  position: absolute;
-  top: 26%;
-  left: 16.8%;
+  position: relative;
   display: grid;
-  gap: clamp(8px, 1.55vw, 15px);
+  margin: 10px auto;
+  gap: clamp(6px, 1vw, 18px);
   width: 70%;
 }
 
@@ -475,94 +506,103 @@ function go(path: string) {
 
 .profile-image-button:active,
 .profile-small-button:active,
-.profile-claim-form__submit:active {
+.profile-return:active {
   transform: translateY(2px) scale(0.99);
 }
 
-.profile-claim-form {
+.profile-small-button:disabled {
+  cursor: progress;
+  opacity: 0.78;
+}
+
+.profile-return:focus-visible,
+.profile-image-button:focus-visible,
+.profile-small-button:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 4px;
+}
+
+.profile-footer-actions {
   position: absolute;
-  top: 50%;
-  left: 16.8%;
-  width: 70%;
-  color: #071962;
+  right: 0%;
+  bottom: 3%;
+  left: 0%;
+  display: grid;
+  grid-template-columns: 1fr 1.45fr 1fr;
+  align-items: center;
+  justify-items: center;
+}
+
+.profile-contact-dialog {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+}
+
+.profile-contact-dialog__backdrop {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  cursor: pointer;
+  background: rgba(0, 16, 55, 0.62);
+  border: 0;
+}
+
+.profile-contact-dialog__panel {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  width: min(calc(var(--stage-width) * 0.7), 659px);
+  aspect-ratio: 649 / 653;
+  padding: 15.5% 10%;
+  background-color: transparent;
   background-position: center;
   background-repeat: no-repeat;
   background-size: 100% 100%;
 }
 
-.profile-claim-form--shipping {
-  aspect-ratio: 620 / 664;
-}
-
-.profile-claim-form--pickup {
-  top: 52.5%;
-  aspect-ratio: 620 / 604;
-}
-
-.profile-claim-form__methods {
-  position: absolute;
-  top: 13.3%;
-  right: 11.8%;
-  left: 11.8%;
+.profile-contact-dialog__content {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 13%;
-}
-
-.profile-claim-form__method {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: clamp(8px, 1.8vw, 16px);
-  color: #071962;
-  font-size: clamp(14px, 2.9vw, 28px);
-  font-weight: 900;
-}
-
-.profile-claim-form__method input {
-  width: clamp(20px, 4.35vw, 41px);
-  height: clamp(20px, 4.35vw, 41px);
-  accent-color: #1c57ff;
-}
-
-.profile-claim-form__fields {
-  position: absolute;
-  top: 30%;
-  right: 9.5%;
-  left: 9.5%;
-  display: grid;
-  gap: clamp(7px, 1.3vw, 12px);
-}
-
-.profile-claim-form__fields input {
+  align-content: center;
+  justify-items: center;
   width: 100%;
-  box-sizing: border-box;
-  min-height: clamp(36px, 6.8vw, 64px);
-  padding: 0 5%;
-  color: #071962;
-  font-size: clamp(14px, 2.9vw, 27px);
-  font-weight: 800;
-  background: rgba(233, 240, 252, 0.88);
-  border: 3px solid rgba(91, 139, 255, 0.58);
-  outline: 0;
+  text-align: center;
 }
 
-.profile-claim-form__fields input::placeholder {
+.profile-contact-dialog__title {
+  margin: 0 0 clamp(14px, 2.8vw, 26px);
   color: #071962;
-  opacity: 0.88;
+  font-size: clamp(19px, calc(var(--stage-width) * 0.037), 34px);
+  font-weight: 900;
+  line-height: 1.1;
 }
 
-.profile-claim-form__submit {
+.profile-contact-dialog__email {
+  max-width: 100%;
+  margin: 0;
+  color: #064cff;
+  font-size: clamp(17px, calc(var(--stage-width) * 0.0345), 32px);
+  font-weight: 900;
+  line-height: 1.12;
+  overflow-wrap: anywhere;
+}
+
+.profile-contact-dialog__button {
   position: absolute;
-  right: 23.4%;
-  bottom: 18.3%;
-  left: 23.4%;
+  left: 50%;
+  bottom: 7%;
   display: grid;
   place-items: center;
-  height: 12%;
+  width: min(58%, 330px);
+  aspect-ratio: 390 / 120;
+  margin: 0;
   padding: 0;
   color: #ffffff;
-  font-size: clamp(22px, 4.8vw, 45px);
+  font-size: clamp(24px, calc(var(--stage-width) * 0.052), 46px);
   font-weight: 900;
   line-height: 1;
   cursor: pointer;
@@ -571,58 +611,113 @@ function go(path: string) {
   background-repeat: no-repeat;
   background-size: 100% 100%;
   border: 0;
-  text-shadow:
-    2px 0 0 #000000,
-    -2px 0 0 #000000,
-    0 2px 0 #000000,
-    0 -2px 0 #000000,
-    0 4px 0 rgba(0, 0, 0, 0.35);
+  transform: translateX(-50%);
+  transition:
+    filter 180ms ease,
+    transform 180ms ease;
 }
 
-.profile-claim-form--pickup .profile-claim-form__submit {
-  bottom: 23%;
-}
-
-.profile-claim-form__deadline,
-.profile-claim-form__notice {
+.profile-status-dialog {
   position: absolute;
-  right: 8.5%;
-  left: 8.5%;
-  margin: 0;
-  color: #0714a8;
-  font-size: clamp(12px, 2.55vw, 24px);
-  font-weight: 900;
-  line-height: 1.22;
-  text-align: center;
-}
-
-.profile-claim-form__deadline {
-  bottom: 9.2%;
-}
-
-.profile-claim-form__notice {
-  bottom: 4.9%;
-  color: #0058ff;
-}
-
-.profile-claim-form--pickup .profile-claim-form__deadline {
-  bottom: 11%;
-}
-
-.profile-claim-form--pickup .profile-claim-form__notice {
-  display: none;
-}
-
-.profile-footer-actions {
-  position: absolute;
-  right: 3.8%;
-  bottom: 3.1%;
-  left: 3.8%;
+  inset: 0;
+  z-index: 20;
   display: grid;
-  grid-template-columns: 1fr 1.45fr 1fr;
-  align-items: center;
-  justify-items: center;
-  gap: 2%;
+  place-items: center;
+}
+
+.profile-status-dialog__backdrop {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  cursor: pointer;
+  background: rgba(0, 16, 55, 0.62);
+  border: 0;
+}
+
+.profile-status-dialog__panel {
+  position: relative;
+  z-index: 1;
+  width: min(calc(var(--stage-width) * 0.7), 659px);
+}
+
+.profile-status-dialog__bg {
+  display: block;
+  width: 100%;
+  height: auto;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.profile-status-dialog__icon {
+  position: absolute;
+  left: 50%;
+  display: block;
+  height: auto;
+  object-fit: contain;
+  transform: translateX(-50%);
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.profile-status-dialog__icon--under-review {
+  top: 18%;
+  width: 45%;
+}
+
+.profile-status-dialog__icon--approved {
+  top: 20%;
+  width: 46%;
+}
+
+.profile-status-dialog__title {
+  position: absolute;
+  right: 12%;
+  bottom: 40%;
+  left: 12%;
+  margin: 0;
+  color: #064cff;
+  font-size: clamp(26px, calc(var(--stage-width) * 0.051), 48px);
+  font-weight: 900;
+  line-height: 1;
+  text-align: center;
+  letter-spacing: 0.03em;
+}
+
+.profile-status-dialog__confirm {
+  position: absolute;
+  right: 28%;
+  bottom: 7%;
+  left: 28%;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 390 / 120;
+  padding: 0;
+  color: #ffffff;
+  font-size: clamp(22px, calc(var(--stage-width) * 0.043), 38px);
+  font-weight: 900;
+  line-height: 1;
+  cursor: pointer;
+  background-color: transparent;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  border: 0;
+  transition:
+    filter 180ms ease,
+    transform 180ms ease;
+}
+
+.profile-contact-dialog__button:hover,
+.profile-status-dialog__confirm:hover {
+  filter: brightness(1.04) drop-shadow(0 8px 14px rgba(0, 68, 255, 0.2));
+}
+
+.profile-contact-dialog__button:active {
+  transform: translateX(-50%) translateY(2px) scale(0.99);
+}
+
+.profile-status-dialog__confirm:active {
+  transform: translateY(2px) scale(0.99);
 }
 
 @media (min-aspect-ratio: 3 / 4) {

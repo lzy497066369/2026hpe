@@ -7,6 +7,7 @@ import logoUrl from '@/assets/image/logo.png'
 import returnButtonUrl from '@/assets/image/talent-competition/return-buttom.png'
 import { useActivityStore } from '@/stores/activity'
 import type { WorkItem } from '@/types/work'
+import { goBack as navigateBack } from '@/utils/navigation'
 
 const router = useRouter()
 const activityStore = useActivityStore()
@@ -56,7 +57,7 @@ async function submitEdit() {
 }
 
 function goBack() {
-  void router.push('/profile')
+  navigateBack(router)
 }
 </script>
 
@@ -74,7 +75,7 @@ function goBack() {
         <article v-for="work in works" :key="work.id" class="my-works-card">
           <div class="my-works-card__meta">
             <strong>{{ work.title }}</strong>
-            <span>{{ work.type === 'ai' ? '智能创作' : '传统创作' }} · {{ work.group === 'children' ? '儿童组' : '员工组' }}</span>
+            <span>{{ work.type === 'ai' ? 'AI 创作' : '传统创作' }} · {{ work.group === 'children' ? '儿童组' : '员工组' }}</span>
             <span>审核状态：{{ work.auditStatus }}</span>
             <span>票数：{{ work.voteCount }}</span>
           </div>
@@ -119,11 +120,11 @@ function goBack() {
 }
 
 .my-works-header {
-  padding: 24px 32px 0;
+  padding: clamp(24px, 4.8vw, 45px) clamp(24px, 4.6vw, 43px) 0;
 }
 
 .my-works-header__logo {
-  width: clamp(116px, 23.2vw, 218px);
+  width: clamp(80px, 15vw, 172px);
 }
 
 .my-works-panel {
@@ -157,12 +158,27 @@ function goBack() {
 .my-works-editor button {
   min-height: 42px;
   padding: 0 16px;
-  color: #071962;
+  color: #ffffff;
   font-weight: 900;
   cursor: pointer;
   background: #ffd94a;
   border: 2px solid #071962;
   border-radius: 10px;
+  transition:
+    filter 180ms ease,
+    transform 180ms ease;
+}
+
+.my-works-card__button:hover,
+.my-works-editor button:hover,
+.my-works-return:hover {
+  filter: brightness(1.04) drop-shadow(0 8px 14px rgba(0, 68, 255, 0.2));
+}
+
+.my-works-card__button:active,
+.my-works-editor button:active,
+.my-works-return:active {
+  transform: translateY(2px) scale(0.99);
 }
 
 .my-works-editor {
@@ -189,6 +205,9 @@ function goBack() {
   background: transparent;
   border: 0;
   cursor: pointer;
+  transition:
+    filter 180ms ease,
+    transform 180ms ease;
 }
 
 .my-works-return img {

@@ -20,6 +20,12 @@ export const router = createRouter({
     ...lotteryRoutes,
     ...profileRoutes,
     ...previewRoutes,
+    {
+      path: '/:pathMatch(.*)+',
+      name: 'not-found-catch',
+      component: () => import('@/pages/common/NotFoundPage.vue'),
+      meta: { title: '页面不存在' },
+    },
   ],
   scrollBehavior() {
     return { top: 0 }

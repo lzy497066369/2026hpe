@@ -14,15 +14,9 @@ export const lotteryRoutes: RouteRecordRaw[] = [
     meta: { title: '我的奖品', requiresAuth: true },
   },
   {
-    path: '/lottery/claim/shipping/:recordId',
-    name: 'prize-claim-shipping',
-    component: () => import('@/pages/lottery/PrizeClaimShippingPage.vue'),
-    meta: { title: '奖品领取方式（邮寄）', requiresAuth: true },
-  },
-  {
-    path: '/lottery/claim/pickup/:recordId',
-    name: 'prize-claim-pickup',
-    component: () => import('@/pages/lottery/PrizeClaimPickupPage.vue'),
-    meta: { title: '奖品领取方式（现场领取）', requiresAuth: true },
+    path: '/lottery/announcement',
+    name: 'lottery-announcement',
+    component: () => import('@/pages/lottery/LotteryAnnouncementPage.vue'),
+    meta: { title: '获奖公示', requiresAuth: true },
   },
 ]

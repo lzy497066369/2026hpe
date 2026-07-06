@@ -6,6 +6,9 @@ export interface GameRecordPayload {
 
 export interface GameRecord {
   id: string
+  userId?: string
+  nickname?: string
+  employeeNo?: string
   distance: number
   score: number
   duration?: number

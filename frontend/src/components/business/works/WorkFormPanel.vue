@@ -11,7 +11,7 @@ defineProps<Props>()
 <template>
   <section class="work-form-panel">
     <h2 class="work-form-panel__title">上传作品</h2>
-    <p class="work-form-panel__text">当前类型：{{ workType === 'ai' ? '智能创作' : '传统创作' }}</p>
+    <p class="work-form-panel__text">当前类型：{{ workType === 'ai' ? 'AI 创作' : '传统创作' }}</p>
   </section>
 </template>
 

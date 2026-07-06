@@ -1,31 +1,61 @@
 <script setup lang="ts">
 import logoUrl from '@/assets/image/logo.png'
+import buttonBgUrl from '@/assets/image/common/buttom-bg.png'
+import fieldBgUrl from '@/assets/image/common/info-item-bg.png'
+import loginBgUrl from '@/assets/image/common/login_bg.png'
+import emailIconUrl from '@/assets/image/icon/email.png'
+import employeeIconUrl from '@/assets/image/icon/id.png'
+import nicknameIconUrl from '@/assets/image/icon/nickname.png'
+import ruleIconUrl from '@/assets/image/icon/rule.png'
 import progressFillUrl from '@/assets/image/loading/parogress.png'
 import progressFrameUrl from '@/assets/image/loading/progress-bar.png'
 import { loadingActions } from '@/constants/navigationFlow'
+import { preloadImages, wait, withTimeout } from '@/utils/assetPreload'
 import { onBeforeUnmount, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 
 const router = useRouter()
 const loadingTarget = loadingActions[0]?.to ?? '/login'
-let loadingTimer: number | undefined
+const minLoadingMs = 900
+const maxPreloadMs = 3500
+let isLeaving = false
+
+const loginCriticalImages = [
+  logoUrl,
+  loginBgUrl,
+  buttonBgUrl,
+  fieldBgUrl,
+  emailIconUrl,
+  employeeIconUrl,
+  nicknameIconUrl,
+  ruleIconUrl,
+]
 
 function go(to?: string) {
-  if (to) {
-    window.clearTimeout(loadingTimer)
-    void router.push(to)
+  if (!to || isLeaving) {
+    return
   }
+
+  isLeaving = true
+  void router.push(to)
 }
 
 onMounted(() => {
-  loadingTimer = window.setTimeout(() => {
-    void router.push(loadingTarget)
-  }, 3000)
+  void finishLoading()
 })
 
 onBeforeUnmount(() => {
-  window.clearTimeout(loadingTimer)
+  isLeaving = true
 })
+
+async function finishLoading() {
+  await Promise.all([
+    wait(minLoadingMs),
+    withTimeout(preloadImages(loginCriticalImages), maxPreloadMs),
+  ])
+
+  go(loadingTarget)
+}
 </script>
 
 <template>
@@ -95,7 +125,7 @@ onBeforeUnmount(() => {
 
 .loading-stage__logo {
   display: block;
-  width: clamp(116px, 18.3vw, 172px);
+  width: clamp(80px, 15vw, 172px);
   height: auto;
   user-select: none;
   -webkit-user-drag: none;
@@ -148,7 +178,7 @@ onBeforeUnmount(() => {
   width: 100%;
   height: 100%;
   transform: translateX(-100%);
-  animation: loading-progress-fill 3s linear forwards;
+  animation: loading-progress-fill 1600ms ease-out forwards;
 }
 
 .loading-stage__progress-frame {
@@ -161,14 +191,11 @@ onBeforeUnmount(() => {
   margin: clamp(22px, 3.2vw, 30px) 0 0;
   color: #ffffff;
   font-family: var(--font-display);
-  font-size: clamp(28px, 5.2vw, 49px);
+  font-size: clamp(28px, calc(var(--stage-width) * 0.052), 49px);
   font-weight: 800;
   line-height: 1;
   text-align: center;
   letter-spacing: 0;
-  text-shadow:
-    0 3px 0 rgba(29, 84, 211, 0.45),
-    0 0 12px rgba(255, 255, 255, 0.35);
 }
 
 .loading-stage__hotspot {

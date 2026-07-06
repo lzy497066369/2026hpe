@@ -1,4 +1,5 @@
 import type {
+  LotteryAnnouncement,
   LotteryQualification,
   LotteryRecord,
   PrizeClaimFormData,
@@ -7,13 +8,15 @@ import type {
 
 import { request } from '../http/client'
 
-export function getLotteryQualification() {
-  return request<LotteryQualification>('/api/v1/lottery/qualification')
+export function getLotteryQualification(sourceType?: string) {
+  const query = sourceType ? `?sourceType=${encodeURIComponent(sourceType)}` : ''
+  return request<LotteryQualification>(`/api/v1/lottery/qualification${query}`)
 }
 
-export function drawLottery() {
+export function drawLottery(sourceType?: string) {
   return request<LotteryRecord>('/api/v1/lottery/draw', {
     method: 'POST',
+    body: JSON.stringify(sourceType ? { sourceType } : {}),
   })
 }
 
@@ -26,4 +29,8 @@ export function submitPrizeClaim(recordId: string, payload: PrizeClaimFormData) 
 
 export function getMyPrizes() {
   return request<PrizeClaimRecord[]>('/api/v1/lottery/prizes/mine')
+}
+
+export function getLotteryAnnouncements() {
+  return request<LotteryAnnouncement>('/api/v1/lottery/announcements')
 }

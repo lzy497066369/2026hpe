@@ -2,6 +2,7 @@ export type LotteryResultStatus = 'pending' | 'won' | 'lost'
 export type PrizeClaimType = 'shipping' | 'pickup'
 
 export interface LotteryQualification {
+  sourceType?: string
   qualified: boolean
   chanceCount: number
   usedCount: number
@@ -18,6 +19,7 @@ export interface Prize {
 export interface LotteryRecord {
   id: string
   resultStatus: LotteryResultStatus
+  sourceType?: string
   prize?: Prize
   drawnAt?: string
 }
@@ -28,15 +30,35 @@ export interface PrizeClaimRecord {
   claimType?: PrizeClaimType
   claimStatus?: string
   claimedAt?: string
+  receiverName?: string
+  receiverPhone?: string
+  receiverAddress?: string
+  pickupName?: string
+  pickupPhone?: string
+  pickupEmployeeNo?: string
+  pickupAddress?: string
+  pickupRemark?: string
+}
+
+export interface LotteryAnnouncementWinner {
+  id: string
+  nickname: string
+  employeeNo: string
+}
+
+export interface LotteryAnnouncement {
+  fragrance: LotteryAnnouncementWinner[]
+  dream: LotteryAnnouncementWinner[]
 }
 
 export interface PrizeClaimFormData {
-  claimType: PrizeClaimType
+  claimType?: PrizeClaimType
   receiverName: string
   receiverPhone: string
   receiverAddress?: string
   pickupName?: string
   pickupPhone?: string
   pickupEmployeeNo?: string
+  pickupAddress?: string
   pickupRemark?: string
 }

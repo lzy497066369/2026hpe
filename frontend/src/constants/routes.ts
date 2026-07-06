@@ -14,8 +14,6 @@ export const RouteName = {
   MyWorks: 'my-works',
   LotteryHome: 'lottery-home',
   MyPrizes: 'my-prizes',
-  PrizeClaimShipping: 'prize-claim-shipping',
-  PrizeClaimPickup: 'prize-claim-pickup',
   Profile: 'profile',
   GameHome: 'game-home',
   GamePlay: 'game-play',

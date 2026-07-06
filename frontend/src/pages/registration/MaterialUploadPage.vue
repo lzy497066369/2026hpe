@@ -7,6 +7,7 @@ import DesignScreenPage from '@/components/layout/DesignScreenPage.vue'
 import { useActivityStore } from '@/stores/activity'
 import { REGISTRATION_SUBMITTED_FLASH_KEY } from '@/types/registration'
 import { getAppErrorMessage, showAppError } from '@/utils/message'
+import { goBack as navigateBack } from '@/utils/navigation'
 
 const router = useRouter()
 const activityStore = useActivityStore()
@@ -39,7 +40,7 @@ const materialStatusText = computed(() => {
     return error.errorMessage.value
   }
 
-  if (uploads.every((item) => item.status.value === 'uploaded')) {
+  if (uploads.some((item) => item.status.value === 'uploaded')) {
     return '材料已上传，点击提交后进入审核'
   }
 
@@ -48,8 +49,7 @@ const materialStatusText = computed(() => {
 const canSubmitRegistration = computed(
   () =>
     !isSubmitting.value &&
-    materialOneUpload.canSubmit.value &&
-    materialTwoUpload.canSubmit.value,
+    [materialOneUpload, materialTwoUpload].some((item) => item.canSubmit.value),
 )
 const visibleStatusText = computed(() => materialStatusText.value)
 
@@ -75,9 +75,10 @@ async function submitRegistration() {
 
   isSubmitting.value = true
 
-  const committedFiles = [materialOneUpload.markCommitted(), materialTwoUpload.markCommitted()].filter(
-    (item) => item !== null,
-  )
+  const committedFiles = [materialOneUpload, materialTwoUpload]
+    .filter((item) => item.canSubmit.value)
+    .map((item) => item.markCommitted())
+    .filter((item) => item !== null)
 
   try {
     await activityStore.submitRegistration({
@@ -102,7 +103,7 @@ function goStatus() {
 }
 
 function goBack() {
-  void router.push('/home')
+  navigateBack(router)
 }
 </script>
 
@@ -189,6 +190,9 @@ function goBack() {
   cursor: pointer;
   background: transparent;
   border: 0;
+  transition:
+    filter 180ms ease,
+    transform 180ms ease;
 }
 
 .material-upload-file {
@@ -198,6 +202,8 @@ function goBack() {
   width: 27%;
   height: 14.4%;
   padding: 0 6% 5%;
+  overflow: hidden;
+  border-radius: clamp(10px, calc(var(--stage-width) * 0.024), 22px);
 }
 
 .material-upload-file--one {
@@ -220,6 +226,7 @@ function goBack() {
 .material-upload-file__preview {
   position: absolute;
   inset: 10%;
+  z-index: 0;
   width: 80%;
   height: 70%;
   object-fit: contain;
@@ -229,12 +236,13 @@ function goBack() {
 }
 
 .material-upload-file__label {
-  width: 100%;
   position: relative;
   z-index: 1;
+  width: 100%;
+  min-width: 0;
   overflow: hidden;
   color: #071962;
-  font-size: clamp(11px, 2.4vw, 22px);
+  font-size: clamp(11px, calc(var(--stage-width) * 0.024), 22px);
   font-weight: 900;
   line-height: 1.2;
   text-align: center;
@@ -248,12 +256,18 @@ function goBack() {
   height: 4.7%;
   padding: 0;
   color: #071962;
-  font-size: clamp(18px, 4.1vw, 38px);
+  font-size: clamp(18px, calc(var(--stage-width) * 0.041), 38px);
   font-weight: 900;
   line-height: 1;
   background: transparent;
   border: 0;
   outline: 0;
+}
+
+.material-upload-file:focus-visible,
+.material-upload-action:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 4px;
 }
 
 .material-upload-input--employee {
@@ -270,7 +284,7 @@ function goBack() {
   left: 21%;
   margin: 0;
   color: #071962;
-  font-size: clamp(11px, 2.5vw, 23px);
+  font-size: clamp(11px, calc(var(--stage-width) * 0.025), 23px);
   font-weight: 900;
   line-height: 1.2;
   text-align: center;
@@ -299,6 +313,16 @@ function goBack() {
   background: rgba(7, 25, 98, 0.16);
   border-radius: 12px;
   box-shadow: inset 0 0 0 3px rgba(7, 25, 98, 0.2);
+}
+
+.material-upload-file:hover,
+.material-upload-action:hover {
+  filter: brightness(1.04) drop-shadow(0 8px 14px rgba(0, 68, 255, 0.2));
+}
+
+.material-upload-file:active,
+.material-upload-action:active {
+  transform: translateY(2px) scale(0.99);
 }
 
 @media (min-aspect-ratio: 3 / 4) {

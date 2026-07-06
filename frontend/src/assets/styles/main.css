@@ -2,3 +2,17 @@
 @import './theme.css';
 @import './animation.css';
 @import './vant-overrides.css';
+
+input:not([type='file']):not([type='radio']):not([type='checkbox']),
+textarea,
+select {
+  font-size: max(13px, .8em);
+}
+
+@supports (-webkit-touch-callout: none) {
+  input:not([type='file']):not([type='radio']):not([type='checkbox']),
+  textarea,
+  select {
+    font-size: max(13px, .8em);
+  }
+}

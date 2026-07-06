@@ -1,15 +1,16 @@
-import { computed, onBeforeUnmount, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, shallowRef, toValue } from 'vue'
+import type { MaybeRefOrGetter } from 'vue'
 
 import { uploadLocalFile } from '@/services/modules/uploads'
 import type { UploadedFileRecord, UploadStatus, UploadUsageType } from '@/types/upload'
 import { getAppErrorMessage, showAppError } from '@/utils/message'
+import { acceptsUploadFile, getUploadFileKind, type UploadFileKind } from '@/utils/uploadFile'
 
 const MAX_UPLOAD_SIZE = 20 * 1024 * 1024
-type LocalUploadFileKind = 'image' | 'video' | 'audio' | 'pdf' | 'other'
 
 interface UseLocalUploadOptions {
   usageType: UploadUsageType
-  accept: string[]
+  accept: MaybeRefOrGetter<string[]>
   formatErrorMessage?: string
 }
 
@@ -19,40 +20,6 @@ function formatFileSize(size: number) {
   }
 
   return `${(size / 1024 / 1024).toFixed(1)}MB`
-}
-
-function acceptsFile(file: File, accept: string[]) {
-  return accept.some((item) => {
-    if (item.startsWith('.')) {
-      return file.name.toLowerCase().endsWith(item.toLowerCase())
-    }
-
-    if (item.endsWith('/*')) {
-      return file.type.startsWith(item.slice(0, -1))
-    }
-
-    return file.type === item
-  })
-}
-
-function getFileKind(mimeType: string, fileName = ''): LocalUploadFileKind {
-  if (mimeType.startsWith('image/')) {
-    return 'image'
-  }
-
-  if (mimeType.startsWith('video/')) {
-    return 'video'
-  }
-
-  if (mimeType.startsWith('audio/')) {
-    return 'audio'
-  }
-
-  if (mimeType === 'application/pdf' || fileName.toLowerCase().endsWith('.pdf')) {
-    return 'pdf'
-  }
-
-  return 'other'
 }
 
 export function useLocalUpload(options: UseLocalUploadOptions) {
@@ -74,14 +41,14 @@ export function useLocalUpload(options: UseLocalUploadOptions) {
 
   const canSubmit = computed(() => status.value === 'uploaded' && uploadedFile.value !== null)
   const previewUrl = computed(() => uploadedFile.value?.url || objectUrl.value)
-  const fileKind = computed<LocalUploadFileKind>(() => {
+  const fileKind = computed<UploadFileKind>(() => {
     const file = uploadedFile.value
     if (file) {
-      return getFileKind(file.mimeType, file.name)
+      return getUploadFileKind(file.mimeType, file.name)
     }
 
     if (selectedFile.value) {
-      return getFileKind(selectedFile.value.type, selectedFile.value.name)
+      return getUploadFileKind(selectedFile.value.type, selectedFile.value.name)
     }
 
     return 'other'
@@ -107,7 +74,7 @@ export function useLocalUpload(options: UseLocalUploadOptions) {
   }
 
   function validateFile(file: File) {
-    if (!acceptsFile(file, options.accept)) {
+    if (!acceptsUploadFile(file, toValue(options.accept))) {
       return options.formatErrorMessage ?? '文件格式不符合要求，请重新选择。'
     }
 
@@ -182,7 +149,7 @@ export function useLocalUpload(options: UseLocalUploadOptions) {
     }
 
     selectedFile.value = file
-    if (file.type.startsWith('image/')) {
+    if (getUploadFileKind(file.type, file.name) !== 'other') {
       objectUrl.value = URL.createObjectURL(file)
     }
     status.value = 'selected'

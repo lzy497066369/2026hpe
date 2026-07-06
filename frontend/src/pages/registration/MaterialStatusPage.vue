@@ -77,10 +77,10 @@ function consumeSubmittedFlash() {
   top: 5.8%;
   left: 50%;
   z-index: 12;
-  width: calc(var(--stage-width) * 0.72);
+  width: calc(var(--stage-width) * 0.7);
   padding: clamp(10px, 2vw, 18px) clamp(16px, 3vw, 28px);
   color: #071962;
-  font-size: clamp(13px, 2.6vw, 24px);
+  font-size: clamp(13px, calc(var(--stage-width) * 0.026), 24px);
   font-weight: 900;
   line-height: 1.25;
   text-align: center;

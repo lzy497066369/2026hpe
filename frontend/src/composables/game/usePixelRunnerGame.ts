@@ -1,18 +1,41 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, type Ref, watch } from 'vue'
+import {
+  BASE_RUNNER_SPEED,
+  RUNNER_MAGNET_DURATION_SECONDS,
+  RUNNER_REVIVE_INVINCIBLE_SECONDS,
+  RUNNER_REVIVE_MAX_CHARGES,
+  RUNNER_SHIELD_DURATION_SECONDS,
+  RUNNER_SPRINT_DURATION_SECONDS,
+  getNextReviveCooldownSeconds,
+  getRunnerDifficulty,
+  getRunnerTrackSpeed,
+  pickRunnerCollectibleKind,
+  shouldSpawnDoubleObstacle,
+  type RunnerCollectibleKind,
+  type RunnerLane,
+} from './runnerDifficulty'
+import {
+  getPixelEntityHitbox,
+  getPixelRunnerHitbox,
+  intersects,
+} from './runnerCollision'
+import { resolveReachableSafeLane } from './runnerLaneSafety'
 
-export type PixelRunnerCollectibleKind =
-  | 'starlight'
-  | 'neonShield'
-  | 'speedShoes'
-  | 'reviveBadge'
-  | 'magnetBracelet'
+export type PixelRunnerCollectibleKind = RunnerCollectibleKind
 
 export type PixelRunnerObstacleKind = 'oilBarrel' | 'bike' | 'bollard' | 'metalBox'
 
+interface PixelRunnerImpactPayload {
+  impactX?: number
+  impactY?: number
+}
+
 export type PixelRunnerEvent =
   | { type: 'collect'; id: number; kind: PixelRunnerCollectibleKind; bonus: number }
-  | { type: 'hit'; id: number; obstacle: PixelRunnerObstacleKind; hits: number }
-  | { type: 'finish'; id: number; reason: 'manual' | 'crash' }
+  | ({ type: 'hit'; id: number; obstacle: PixelRunnerObstacleKind; hits: number } & PixelRunnerImpactPayload)
+  | ({ type: 'block'; id: number; obstacle: PixelRunnerObstacleKind; bonus: number } & PixelRunnerImpactPayload)
+  | ({ type: 'revive'; id: number; obstacle: PixelRunnerObstacleKind; chargesLeft: number } & PixelRunnerImpactPayload)
+  | ({ type: 'finish'; id: number; reason: 'manual' | 'crash'; obstacle?: PixelRunnerObstacleKind } & PixelRunnerImpactPayload)
 
 interface PixelRunnerGameOptions {
   stageRef: Ref<HTMLElement | null>
@@ -20,7 +43,7 @@ interface PixelRunnerGameOptions {
 
 interface RunnerEntity {
   id: number
-  lane: 0 | 1 | 2
+  lane: RunnerLane
   y: number
   xShift: number
   kind: 'collectible' | 'obstacle'
@@ -38,35 +61,28 @@ interface StageSize {
 
 const LANE_COUNT = 3
 const MAX_HITS = 3
-const BASE_SPEED = 380
 const ROAD_LEFT_RATIO = 0.255
 const ROAD_RIGHT_RATIO = 0.745
 const PLAYER_WIDTH_RATIO = 0.14
 const PLAYER_HEIGHT_RATIO = 0.13
-const PLAYER_BOTTOM_OFFSET_RATIO = 0.06
+const PLAYER_BOTTOM_OFFSET_RATIO = 0.12
+const PLAYER_BOTTOM_OFFSET_MIN = 96
 const BACKGROUND_IMAGE_WIDTH = 1088
 const BACKGROUND_IMAGE_HEIGHT = 5753
-
-const collectibleKinds: PixelRunnerCollectibleKind[] = [
-  'starlight',
-  'neonShield',
-  'speedShoes',
-  'reviveBadge',
-  'magnetBracelet',
-]
 
 const obstacleKinds: PixelRunnerObstacleKind[] = ['oilBarrel', 'bike', 'bollard', 'metalBox']
 
 export function usePixelRunnerGame(options: PixelRunnerGameOptions) {
-  const playerLane = shallowRef<0 | 1 | 2>(1)
+  const playerLane = shallowRef<RunnerLane>(1)
   const distancePx = shallowRef(0)
   const bonusScore = shallowRef(0)
   const hitCount = shallowRef(0)
   const elapsedMs = shallowRef(0)
-  const speedPxPerSecond = shallowRef(BASE_SPEED)
+  const speedPxPerSecond = shallowRef(BASE_RUNNER_SPEED)
   const shieldRemaining = shallowRef(0)
   const sprintRemaining = shallowRef(0)
   const magnetRemaining = shallowRef(0)
+  const reviveInvincibleRemaining = shallowRef(0)
   const reviveCharges = shallowRef(0)
   const isGameOver = shallowRef(false)
   const isRunning = shallowRef(true)
@@ -80,6 +96,8 @@ export function usePixelRunnerGame(options: PixelRunnerGameOptions) {
   let obstacleAccumulator = 0
   let collectibleAccumulator = 0
   let entityIdSeed = 1
+  let lastReviveSpawnedAt = -Number.POSITIVE_INFINITY
+  let reviveCooldownSeconds = getNextReviveCooldownSeconds()
   let resizeObserver: ResizeObserver | null = null
 
   const score = computed(() => Math.floor(distancePx.value / 3) + bonusScore.value)
@@ -89,7 +107,7 @@ export function usePixelRunnerGame(options: PixelRunnerGameOptions) {
   const playerStyle = computed(() => {
     const width = Math.max(stageSize.value.width * PLAYER_WIDTH_RATIO, 58)
     const height = Math.max(stageSize.value.height * PLAYER_HEIGHT_RATIO, 84)
-    const bottom = Math.max(stageSize.value.height * PLAYER_BOTTOM_OFFSET_RATIO, 42)
+    const bottom = Math.max(stageSize.value.height * PLAYER_BOTTOM_OFFSET_RATIO, PLAYER_BOTTOM_OFFSET_MIN)
     const left = getLaneCenter(playerLane.value)
 
     return {
@@ -171,14 +189,14 @@ export function usePixelRunnerGame(options: PixelRunnerGameOptions) {
     if (isGameOver.value) {
       return
     }
-    playerLane.value = Math.max(0, playerLane.value - 1) as 0 | 1 | 2
+    playerLane.value = Math.max(0, playerLane.value - 1) as RunnerLane
   }
 
   function moveRight() {
     if (isGameOver.value) {
       return
     }
-    playerLane.value = Math.min(LANE_COUNT - 1, playerLane.value + 1) as 0 | 1 | 2
+    playerLane.value = Math.min(LANE_COUNT - 1, playerLane.value + 1) as RunnerLane
   }
 
   function moveToLane(lane: number) {
@@ -224,6 +242,7 @@ export function usePixelRunnerGame(options: PixelRunnerGameOptions) {
     shieldRemaining.value = Math.max(0, shieldRemaining.value - dt)
     sprintRemaining.value = Math.max(0, sprintRemaining.value - dt)
     magnetRemaining.value = Math.max(0, magnetRemaining.value - dt)
+    reviveInvincibleRemaining.value = Math.max(0, reviveInvincibleRemaining.value - dt)
 
     const trackSpeed = getTrackSpeed()
     speedPxPerSecond.value = trackSpeed
@@ -239,12 +258,13 @@ export function usePixelRunnerGame(options: PixelRunnerGameOptions) {
     obstacleAccumulator += dt
     collectibleAccumulator += dt
 
-    const obstacleInterval = Math.max(0.42, 0.92 - Math.min(distancePx.value / 3200, 0.34))
-    const collectibleInterval = Math.max(0.45, 1.04 - Math.min(distancePx.value / 4200, 0.34))
+    const difficulty = getRunnerDifficulty(distance.value)
+    const obstacleInterval = difficulty.obstacleInterval
+    const collectibleInterval = difficulty.collectibleInterval
 
     if (obstacleAccumulator >= obstacleInterval) {
       obstacleAccumulator = 0
-      spawnObstacle()
+      spawnObstacleWave()
     }
 
     if (collectibleAccumulator >= collectibleInterval) {
@@ -283,10 +303,12 @@ export function usePixelRunnerGame(options: PixelRunnerGameOptions) {
       }
 
       const entityRect = getEntityRect(entity)
-      if (!intersects(playerRect, entityRect)) {
+      if (!intersects(getPixelRunnerHitbox(playerRect), getPixelEntityHitbox(entityRect))) {
         nextEntities.push(entity)
         continue
       }
+
+      const impactPoint = getCollisionImpactPoint(playerRect, entityRect)
 
       if (entity.kind === 'collectible') {
         applyCollectible(entity.collectibleKind ?? 'starlight')
@@ -299,29 +321,31 @@ export function usePixelRunnerGame(options: PixelRunnerGameOptions) {
         continue
       }
 
-      if (shieldRemaining.value > 0) {
-        bonusScore.value += 40
+      if (reviveInvincibleRemaining.value > 0) {
         continue
       }
 
-      if (sprintRemaining.value > 0) {
-        bonusScore.value += 80
+      if (shieldRemaining.value > 0) {
+        bonusScore.value += 40
         emitEvent({
-          type: 'collect',
+          type: 'block',
           id: entity.id,
-          kind: 'speedShoes',
-          bonus: 80,
+          obstacle: entity.obstacleKind ?? 'oilBarrel',
+          bonus: 40,
+          ...impactPoint,
         })
         continue
       }
 
       if (reviveCharges.value > 0) {
         reviveCharges.value -= 1
+        reviveInvincibleRemaining.value = RUNNER_REVIVE_INVINCIBLE_SECONDS
         emitEvent({
-          type: 'collect',
+          type: 'revive',
           id: entity.id,
-          kind: 'reviveBadge',
-          bonus: 0,
+          obstacle: entity.obstacleKind ?? 'oilBarrel',
+          chargesLeft: reviveCharges.value,
+          ...impactPoint,
         })
         continue
       }
@@ -332,10 +356,11 @@ export function usePixelRunnerGame(options: PixelRunnerGameOptions) {
         id: entity.id,
         obstacle: entity.obstacleKind ?? 'oilBarrel',
         hits: hitCount.value,
+        ...impactPoint,
       })
 
       if (hitCount.value >= MAX_HITS) {
-        finishGame('crash')
+        finishGame('crash', entity.obstacleKind ?? 'oilBarrel', impactPoint)
         return
       }
     }
@@ -343,30 +368,33 @@ export function usePixelRunnerGame(options: PixelRunnerGameOptions) {
     entities.value = nextEntities
   }
 
-  function spawnObstacle() {
-    const lane = pickOpenLane()
-    const kind = obstacleKinds[randomInt(0, obstacleKinds.length - 1)]
-    const size = getObstacleSize(kind)
-    entities.value = [
-      ...entities.value,
-      {
-        id: entityIdSeed++,
-        lane,
-        y: -size.height - 40,
-        xShift: 0,
-        kind: 'obstacle',
-        obstacleKind: kind,
-        width: size.width,
-        height: size.height,
-        floatPhase: Math.random() * Math.PI * 2,
-      },
-    ]
+  function spawnObstacleWave() {
+    const distanceMeters = distance.value
+    const laneCount = shouldSpawnDoubleObstacle(distanceMeters) ? 2 : 1
+    const openLanes = shuffleLanes(getOpenLanes(false))
+    const safeWave = resolveReachableSafeLane(openLanes, laneCount, playerLane.value)
+    const spawnedEntities = createObstacleWaveEntities(
+      safeWave?.obstacleLanes ?? pickObstacleLanes(laneCount),
+      0,
+    )
+
+    entities.value = [...entities.value, ...spawnedEntities]
   }
 
   function spawnCollectible() {
     const lane = pickOpenLane(true)
-    const kind = collectibleKinds[randomInt(0, collectibleKinds.length - 1)]
+    const kind = pickRunnerCollectibleKind({
+      distanceMeters: distance.value,
+      reviveCharges: reviveCharges.value,
+      elapsedSeconds: elapsedMs.value / 1000,
+      lastReviveSpawnedAt,
+      reviveCooldownSeconds,
+    })
     const size = getCollectibleSize(kind)
+    if (kind === 'reviveBadge') {
+      lastReviveSpawnedAt = elapsedMs.value / 1000
+      reviveCooldownSeconds = getNextReviveCooldownSeconds()
+    }
     entities.value = [
       ...entities.value,
       {
@@ -390,16 +418,16 @@ export function usePixelRunnerGame(options: PixelRunnerGameOptions) {
       case 'starlight':
         break
       case 'neonShield':
-        shieldRemaining.value = Math.max(shieldRemaining.value, 3)
+        shieldRemaining.value = Math.max(shieldRemaining.value, RUNNER_SHIELD_DURATION_SECONDS)
         break
       case 'speedShoes':
-        sprintRemaining.value = Math.max(sprintRemaining.value, 5)
+        sprintRemaining.value = Math.max(sprintRemaining.value, RUNNER_SPRINT_DURATION_SECONDS)
         break
       case 'reviveBadge':
-        reviveCharges.value += 1
+        reviveCharges.value = Math.min(RUNNER_REVIVE_MAX_CHARGES, reviveCharges.value + 1)
         break
       case 'magnetBracelet':
-        magnetRemaining.value = Math.max(magnetRemaining.value, 5)
+        magnetRemaining.value = Math.max(magnetRemaining.value, RUNNER_MAGNET_DURATION_SECONDS)
         break
     }
   }
@@ -408,7 +436,11 @@ export function usePixelRunnerGame(options: PixelRunnerGameOptions) {
     lastEvent.value = event
   }
 
-  function finishGame(reason: 'manual' | 'crash') {
+  function finishGame(
+    reason: 'manual' | 'crash',
+    obstacle?: PixelRunnerObstacleKind,
+    impactPoint?: PixelRunnerImpactPayload,
+  ) {
     if (isGameOver.value) {
       return
     }
@@ -419,13 +451,13 @@ export function usePixelRunnerGame(options: PixelRunnerGameOptions) {
       type: 'finish',
       id: Date.now(),
       reason,
+      obstacle,
+      ...impactPoint,
     })
   }
 
   function getTrackSpeed() {
-    const distanceBonus = Math.min(distancePx.value / 20, 260)
-    const sprintBonus = sprintRemaining.value > 0 ? 130 : 0
-    return BASE_SPEED + distanceBonus + sprintBonus
+    return getRunnerTrackSpeed(distancePx.value, sprintRemaining.value > 0)
   }
 
   function getLaneCenter(lane: 0 | 1 | 2) {
@@ -441,7 +473,7 @@ export function usePixelRunnerGame(options: PixelRunnerGameOptions) {
     const { width, height } = stageSize.value
     const playerWidth = Math.max(width * PLAYER_WIDTH_RATIO, 58)
     const playerHeight = Math.max(height * PLAYER_HEIGHT_RATIO, 84)
-    const playerBottom = Math.max(height * PLAYER_BOTTOM_OFFSET_RATIO, 42)
+    const playerBottom = Math.max(height * PLAYER_BOTTOM_OFFSET_RATIO, PLAYER_BOTTOM_OFFSET_MIN)
     const centerX = getLaneCenter(playerLane.value)
     const bottom = height - playerBottom
     return {
@@ -470,8 +502,19 @@ export function usePixelRunnerGame(options: PixelRunnerGameOptions) {
     }
   }
 
-  function intersects(a: { left: number; top: number; right: number; bottom: number }, b: { left: number; top: number; right: number; bottom: number }) {
-    return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
+  function getCollisionImpactPoint(
+    playerRect: ReturnType<typeof getPlayerRect>,
+    entityRect: ReturnType<typeof getEntityRect>,
+  ) {
+    const overlapLeft = Math.max(playerRect.left, entityRect.left)
+    const overlapRight = Math.min(playerRect.right, entityRect.right)
+    const overlapTop = Math.max(playerRect.top, entityRect.top)
+    const overlapBottom = Math.min(playerRect.bottom, entityRect.bottom)
+
+    return {
+      impactX: (overlapLeft + overlapRight) / 2,
+      impactY: (overlapTop + overlapBottom) / 2,
+    }
   }
 
   function getCollectibleBonus(kind: PixelRunnerCollectibleKind) {
@@ -517,8 +560,38 @@ export function usePixelRunnerGame(options: PixelRunnerGameOptions) {
     }
   }
 
+  function createObstacleWaveEntities(lanes: RunnerLane[], yOffset: number) {
+    return lanes.map((lane) => {
+      const kind = obstacleKinds[randomInt(0, obstacleKinds.length - 1)]
+      const size = getObstacleSize(kind)
+
+      return {
+        id: entityIdSeed++,
+        lane,
+        y: -size.height - 40 + yOffset,
+        xShift: 0,
+        kind: 'obstacle' as const,
+        obstacleKind: kind,
+        width: size.width,
+        height: size.height,
+        floatPhase: Math.random() * Math.PI * 2,
+      }
+    })
+  }
+
+  function pickObstacleLanes(count: 1 | 2) {
+    const lanes = shuffleLanes(getOpenLanes(false))
+    const candidates = lanes.length >= count ? lanes : shuffleLanes([0, 1, 2] as RunnerLane[])
+    return candidates.slice(0, count)
+  }
+
   function pickOpenLane(collectible = false) {
-    const activeLaneCounts = new Map<0 | 1 | 2, number>([
+    const candidates = getOpenLanes(collectible)
+    return candidates[randomInt(0, candidates.length - 1)]
+  }
+
+  function getOpenLanes(collectible = false) {
+    const activeLaneCounts = new Map<RunnerLane, number>([
       [0, 0],
       [1, 0],
       [2, 0],
@@ -531,16 +604,19 @@ export function usePixelRunnerGame(options: PixelRunnerGameOptions) {
     }
 
     const lanes = ([0, 1, 2] as const).filter((lane) => (activeLaneCounts.get(lane) ?? 0) < (collectible ? 2 : 1))
-    const candidates = lanes.length ? lanes : ([0, 1, 2] as const)
-    return candidates[randomInt(0, candidates.length - 1)]
+    return lanes.length ? [...lanes] : ([0, 1, 2] as RunnerLane[])
   }
 
   function clampLane(value: number) {
-    return Math.max(0, Math.min(LANE_COUNT - 1, value)) as 0 | 1 | 2
+    return Math.max(0, Math.min(LANE_COUNT - 1, value)) as RunnerLane
   }
 
   function randomInt(min: number, max: number) {
     return Math.floor(min + Math.random() * (max - min + 1))
+  }
+
+  function shuffleLanes(lanes: RunnerLane[]) {
+    return [...lanes].sort(() => Math.random() - 0.5)
   }
 
   return {

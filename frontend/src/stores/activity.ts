@@ -6,6 +6,7 @@ import type { LotteryQualification, Prize, PrizeClaimFormData, PrizeClaimRecord 
 import type { RegistrationAuditStatus, RegistrationProfile, SubmitRegistrationPayload } from '@/types/registration'
 import type { UploadedFileRecord } from '@/types/upload'
 import type { WorkGroup, WorkItem, WorkType } from '@/types/work'
+import { limitOptionalWorkText, limitWorkText, WORK_FIELD_LIMITS } from '@/constants/workFormLimits'
 import { submitGameRecord } from '@/services/modules/game'
 import { drawLottery as drawLotteryRequest, getLotteryQualification, getMyPrizes, submitPrizeClaim } from '@/services/modules/lottery'
 import { getProfileSummary, updateProfile } from '@/services/modules/profile'
@@ -13,6 +14,7 @@ import { getRegistrationProfile, getRegistrationStatus, submitRegistrationProfil
 import { submitVote } from '@/services/modules/votes'
 import { getMyWorks, getWorkDetail, getWorks, submitWork as submitWorkRequest, updateWork as updateWorkRequest } from '@/services/modules/works'
 import type { ProfileSummary } from '@/types/profile'
+import { toLotterySourceType, type LotteryKind } from '@/pages/lottery/lotteryHomeState'
 
 interface LoginForm {
   employeeNo: string
@@ -44,6 +46,7 @@ interface VoteRecord {
 
 interface WorkDetailSnapshot {
   id: string
+  serial?: number
   type: WorkType
   group: WorkGroup
   title: string
@@ -54,7 +57,9 @@ interface WorkDetailSnapshot {
   promptText?: string
   voteCount: number
   coverUrl?: string
+  coverMimeType?: string
   contentUrl?: string
+  contentMimeType?: string
 }
 
 interface SubmitRegistrationForm {
@@ -78,6 +83,7 @@ interface MyWorkEditorPayload {
 type GameSubmitStatus = 'idle' | 'submitting' | 'success' | 'failed'
 
 const LATEST_GAME_RECORD_STORAGE_KEY = 'hpe_latest_game_record'
+const CURRENT_GAME_RECORD_STORAGE_KEY = 'hpe_current_game_record'
 const GAME_RECORDS_STORAGE_KEY = 'hpe_game_records'
 const PENDING_GAME_PAYLOAD_STORAGE_KEY = 'hpe_pending_game_payload'
 
@@ -95,16 +101,21 @@ export const useActivityStore = defineStore('activity', () => {
     materialFiles: [],
   })
 
-  const profileForm = reactive<PrizeClaimFormData>({
-    claimType: 'shipping',
-    receiverName: '',
-    receiverPhone: '',
-    receiverAddress: '',
-    pickupName: '',
-    pickupPhone: '',
-    pickupEmployeeNo: '',
-    pickupRemark: '',
-  })
+  const profileForm = reactive<PrizeClaimFormData>(createDefaultPrizeClaimForm())
+
+  function createDefaultPrizeClaimForm(): PrizeClaimFormData {
+    return {
+      claimType: 'pickup',
+      receiverName: '',
+      receiverPhone: '',
+      receiverAddress: '',
+      pickupName: '',
+      pickupPhone: '',
+      pickupEmployeeNo: '',
+      pickupAddress: '',
+      pickupRemark: '',
+    }
+  }
 
   const registrationStatus = shallowRef<RegistrationAuditStatus>('draft')
   const registrationProfile = shallowRef<RegistrationProfile | null>(null)
@@ -116,8 +127,13 @@ export const useActivityStore = defineStore('activity', () => {
   const prizes = shallowRef<Prize[]>([])
   const prizeRecords = shallowRef<PrizeClaimRecord[]>([])
   const lotteryQualification = shallowRef<LotteryQualification | null>(null)
+  const lotteryQualifications = reactive<Record<LotteryKind, LotteryQualification | null>>({
+    fragrance: null,
+    dream: null,
+  })
   const playedGame = shallowRef(readStorageItem<GameRecord | null>(LATEST_GAME_RECORD_STORAGE_KEY, null) !== null)
   const latestGameRecord = shallowRef<GameRecord | null>(readStorageItem<GameRecord | null>(LATEST_GAME_RECORD_STORAGE_KEY, null))
+  const currentGameRecord = shallowRef<GameRecord | null>(readStorageItem<GameRecord | null>(CURRENT_GAME_RECORD_STORAGE_KEY, null))
   const gameRecords = shallowRef<GameRecord[]>(readStorageItem<GameRecord[]>(GAME_RECORDS_STORAGE_KEY, []))
   const pendingGamePayload = shallowRef<GameRecordPayload | null>(
     readStorageItem<GameRecordPayload | null>(PENDING_GAME_PAYLOAD_STORAGE_KEY, null),
@@ -129,10 +145,17 @@ export const useActivityStore = defineStore('activity', () => {
   const isLoggedIn = computed(() => loginForm.employeeNo.trim().length > 0 && loginForm.email.trim().length > 0)
   const canSubmitMultipleWorks = computed(() => registrationStatus.value === 'approved')
   const hasVoted = computed(() => voteRecords.value.length > 0)
-  const canJoinDreamLottery = computed(() => lotteryQualification.value?.qualified ?? false)
+  const canJoinDreamLottery = computed(() => {
+    const qualification = lotteryQualifications.dream
+    if (!qualification?.qualified) {
+      return false
+    }
+
+    return Math.max(qualification.chanceCount - qualification.usedCount, 0) > 0
+  })
   const remainingLotteryChances = computed(() => {
-    const qualification = lotteryQualification.value
-    if (!qualification) {
+    const qualification = lotteryQualifications.fragrance
+    if (!qualification?.qualified) {
       return 0
     }
 
@@ -159,7 +182,7 @@ export const useActivityStore = defineStore('activity', () => {
         loadRegistrationProfile(),
         loadWorks(),
         loadProfileSummary(),
-        loadLotteryQualification(),
+        loadLotteryQualifications(),
         loadMyPrizes(),
       ])
     } catch {
@@ -178,8 +201,8 @@ export const useActivityStore = defineStore('activity', () => {
     return response.data
   }
 
-  async function loadRegistrationStatus() {
-    const response = await getRegistrationStatus()
+  async function loadRegistrationStatus(query?: { applicationType?: SubmitRegistrationPayload['applicationType'] }) {
+    const response = await getRegistrationStatus(query)
     registrationStatus.value = response.data.auditStatus
 
     if (registrationProfile.value) {
@@ -252,11 +275,11 @@ export const useActivityStore = defineStore('activity', () => {
     const response = await submitWorkRequest({
       type: payload.type,
       group: payload.group,
-      title: payload.title || (payload.type === 'ai' ? '智能创作作品' : '传统作品'),
-      description: payload.description,
+      title: payload.title || (payload.type === 'ai' ? 'AI 创作作品' : '传统作品'),
+      description: limitWorkText(payload.description, WORK_FIELD_LIMITS.description),
       contentFileId: payload.uploadedFile.id,
-      toolName: payload.toolName,
-      promptText: payload.promptText,
+      toolName: limitWorkText(payload.toolName, WORK_FIELD_LIMITS.toolName),
+      promptText: limitWorkText(payload.promptText, WORK_FIELD_LIMITS.promptText),
     })
 
     works.value = [response.data, ...works.value]
@@ -266,9 +289,9 @@ export const useActivityStore = defineStore('activity', () => {
   async function updateMyWork(payload: MyWorkEditorPayload) {
     const response = await updateWorkRequest(payload.workId, {
       title: payload.title,
-      description: payload.description,
-      toolName: payload.toolName,
-      promptText: payload.promptText,
+      description: limitOptionalWorkText(payload.description, WORK_FIELD_LIMITS.description),
+      toolName: limitOptionalWorkText(payload.toolName, WORK_FIELD_LIMITS.toolName),
+      promptText: limitOptionalWorkText(payload.promptText, WORK_FIELD_LIMITS.promptText),
     })
 
     works.value = works.value.map((item) => (item.id === response.data.id ? response.data : item))
@@ -276,6 +299,7 @@ export const useActivityStore = defineStore('activity', () => {
     if (selectedWork.value?.id === response.data.id) {
       selectedWork.value = {
         id: response.data.id,
+        serial: response.data.serial,
         type: response.data.type,
         group: response.data.group,
         title: response.data.title,
@@ -286,7 +310,9 @@ export const useActivityStore = defineStore('activity', () => {
         promptText: response.data.promptText,
         voteCount: response.data.voteCount,
         coverUrl: response.data.coverUrl,
+        coverMimeType: response.data.coverMimeType,
         contentUrl: response.data.contentUrl,
+        contentMimeType: response.data.contentMimeType,
       }
     }
 
@@ -300,8 +326,11 @@ export const useActivityStore = defineStore('activity', () => {
   async function loadWorkDetail(workId: string) {
     const response = await getWorkDetail(workId)
     const work = response.data
+    const selectedSource = selectedWork.value?.id === work.id ? selectedWork.value : null
+    const listSource = works.value.find((item) => item.id === work.id)
     selectedWork.value = {
       id: work.id,
+      serial: work.serial ?? selectedSource?.serial ?? listSource?.serial,
       type: work.type,
       group: work.group,
       title: work.title,
@@ -311,8 +340,10 @@ export const useActivityStore = defineStore('activity', () => {
       toolName: work.toolName,
       promptText: work.promptText,
       voteCount: work.voteCount,
-      coverUrl: work.coverUrl,
-      contentUrl: work.contentUrl,
+      coverUrl: selectedSource?.coverUrl ?? listSource?.coverUrl ?? work.coverUrl,
+      coverMimeType: selectedSource?.coverMimeType ?? listSource?.coverMimeType ?? work.coverMimeType,
+      contentUrl: selectedSource?.contentUrl ?? listSource?.contentUrl ?? work.contentUrl,
+      contentMimeType: selectedSource?.contentMimeType ?? listSource?.contentMimeType ?? work.contentMimeType,
     }
     return work
   }
@@ -343,6 +374,7 @@ export const useActivityStore = defineStore('activity', () => {
 
   function persistGameState() {
     writeStorageItem(LATEST_GAME_RECORD_STORAGE_KEY, latestGameRecord.value)
+    writeStorageItem(CURRENT_GAME_RECORD_STORAGE_KEY, currentGameRecord.value)
     writeStorageItem(GAME_RECORDS_STORAGE_KEY, gameRecords.value)
     persistPendingGamePayload()
   }
@@ -366,6 +398,7 @@ export const useActivityStore = defineStore('activity', () => {
     }
 
     gameRecords.value = rankGameRecords([localRecord, ...gameRecords.value])
+    currentGameRecord.value = localRecord
     latestGameRecord.value = gameRecords.value.find((item) => item.id === localRecord.id) ?? localRecord
     persistGameState()
 
@@ -400,12 +433,7 @@ export const useActivityStore = defineStore('activity', () => {
 
     try {
       const response = await submitGameRecord(payload)
-      syncLatestGameRecord({
-        ...response.data,
-        distance: payload.distance,
-        score: payload.score,
-        duration: payload.duration,
-      })
+      syncLatestGameRecord(response.data)
       setGameSubmitStatus('success')
       persistGameState()
       return response.data
@@ -416,18 +444,37 @@ export const useActivityStore = defineStore('activity', () => {
     }
   }
 
-  async function loadLotteryQualification() {
-    const response = await getLotteryQualification()
-    lotteryQualification.value = response.data
+  async function loadLotteryQualification(kind?: LotteryKind) {
+    if (!kind) {
+      const response = await getLotteryQualification()
+      lotteryQualification.value = response.data
+      return response.data
+    }
+
+    const response = await getLotteryQualification(toLotterySourceType(kind))
+    lotteryQualifications[kind] = response.data
+    lotteryQualification.value = kind === 'fragrance' ? response.data : lotteryQualifications.fragrance
     return response.data
   }
 
-  async function drawLottery(kind: 'fragrance' | 'dream') {
-    const response = await drawLotteryRequest()
+  async function loadLotteryQualifications() {
+    const [fragrance, dream] = await Promise.all([
+      loadLotteryQualification('fragrance'),
+      loadLotteryQualification('dream'),
+    ])
+
+    return {
+      fragrance,
+      dream,
+    }
+  }
+
+  async function drawLottery(kind: LotteryKind) {
+    const response = await drawLotteryRequest(toLotterySourceType(kind))
     if (response.data.prize) {
       prizes.value = [response.data.prize, ...prizes.value]
     }
-    await loadLotteryQualification()
+    await loadLotteryQualifications()
     return response.data
   }
 
@@ -448,25 +495,25 @@ export const useActivityStore = defineStore('activity', () => {
   }
 
   async function saveProfile(payload: PrizeClaimFormData) {
-    profileForm.claimType = payload.claimType
-    profileForm.receiverName = payload.receiverName
-    profileForm.receiverPhone = payload.receiverPhone
-    profileForm.receiverAddress = payload.receiverAddress
-    profileForm.pickupName = payload.pickupName
-    profileForm.pickupPhone = payload.pickupPhone
-    profileForm.pickupEmployeeNo = payload.pickupEmployeeNo
-    profileForm.pickupRemark = payload.pickupRemark
+    const normalizedPayload = normalizePrizeClaimPayload(payload)
+    assignProfileClaimForm(normalizedPayload)
 
     const response = await updateProfile({
-      name:
-        (payload.claimType === 'shipping' ? payload.receiverName : payload.pickupName) ||
-        profileSummary.value?.name,
       phone:
-        (payload.claimType === 'shipping' ? payload.receiverPhone : payload.pickupPhone) ||
+        (normalizedPayload.claimType === 'shipping' ? normalizedPayload.receiverPhone : normalizedPayload.pickupPhone) ||
         profileSummary.value?.phone,
       address:
-        (payload.claimType === 'shipping' ? payload.receiverAddress : profileSummary.value?.address) ||
+        (normalizedPayload.claimType === 'shipping' ? normalizedPayload.receiverAddress : profileSummary.value?.address) ||
         profileSummary.value?.address,
+      claimType: normalizedPayload.claimType,
+      receiverName: normalizedPayload.receiverName,
+      receiverPhone: normalizedPayload.receiverPhone,
+      receiverAddress: normalizedPayload.receiverAddress,
+      pickupName: normalizedPayload.pickupName,
+      pickupPhone: normalizedPayload.pickupPhone,
+      pickupEmployeeNo: normalizedPayload.pickupEmployeeNo,
+      pickupAddress: normalizedPayload.pickupAddress,
+      pickupRemark: normalizedPayload.pickupRemark,
     })
     profileSummary.value = response.data
     registrationStatus.value = response.data.registrationStatus
@@ -474,6 +521,43 @@ export const useActivityStore = defineStore('activity', () => {
   }
 
   async function submitPrizeClaimByRecordId(recordId: string, payload: PrizeClaimFormData) {
+    const normalizedPayload = normalizePrizeClaimPayload(payload)
+    assignProfileClaimForm(normalizedPayload)
+
+    const response = await submitPrizeClaim(recordId, normalizedPayload)
+    await updateProfile({
+      phone: normalizedPayload.claimType === 'shipping' ? normalizedPayload.receiverPhone : normalizedPayload.pickupPhone,
+      address: normalizedPayload.claimType === 'shipping' ? normalizedPayload.receiverAddress : profileSummary.value?.address,
+      claimType: normalizedPayload.claimType,
+      receiverName: normalizedPayload.receiverName,
+      receiverPhone: normalizedPayload.receiverPhone,
+      receiverAddress: normalizedPayload.receiverAddress,
+      pickupName: normalizedPayload.pickupName,
+      pickupPhone: normalizedPayload.pickupPhone,
+      pickupEmployeeNo: normalizedPayload.pickupEmployeeNo,
+      pickupAddress: normalizedPayload.pickupAddress,
+      pickupRemark: normalizedPayload.pickupRemark,
+    })
+    await loadMyPrizes()
+    return response.data
+  }
+
+  function normalizePrizeClaimPayload(payload: PrizeClaimFormData): PrizeClaimFormData {
+    if (payload.claimType !== 'pickup') {
+      return payload
+    }
+
+    return {
+      ...payload,
+      receiverName: payload.receiverName || payload.pickupName || '',
+      receiverPhone: payload.receiverPhone || payload.pickupPhone || '',
+      pickupName: payload.pickupName || payload.receiverName,
+      pickupPhone: payload.pickupPhone || payload.receiverPhone,
+      pickupAddress: payload.pickupAddress || '',
+    }
+  }
+
+  function assignProfileClaimForm(payload: PrizeClaimFormData) {
     profileForm.claimType = payload.claimType
     profileForm.receiverName = payload.receiverName
     profileForm.receiverPhone = payload.receiverPhone
@@ -481,16 +565,8 @@ export const useActivityStore = defineStore('activity', () => {
     profileForm.pickupName = payload.pickupName
     profileForm.pickupPhone = payload.pickupPhone
     profileForm.pickupEmployeeNo = payload.pickupEmployeeNo
+    profileForm.pickupAddress = payload.pickupAddress
     profileForm.pickupRemark = payload.pickupRemark
-
-    const response = await submitPrizeClaim(recordId, payload)
-    await updateProfile({
-      name: profileSummary.value?.name,
-      phone: payload.claimType === 'shipping' ? payload.receiverPhone : payload.pickupPhone,
-      address: payload.claimType === 'shipping' ? payload.receiverAddress : profileSummary.value?.address,
-    })
-    await loadMyPrizes()
-    return response.data
   }
 
   return {
@@ -506,8 +582,10 @@ export const useActivityStore = defineStore('activity', () => {
     registrationProfile,
     profileSummary,
     lotteryQualification,
+    lotteryQualifications,
     playedGame,
     latestGameRecord,
+    currentGameRecord,
     gameRecords,
     pendingGamePayload,
     gameSubmitStatus,
@@ -537,6 +615,7 @@ export const useActivityStore = defineStore('activity', () => {
     syncLatestGameRecord,
     syncGameRecord,
     loadLotteryQualification,
+    loadLotteryQualifications,
     drawLottery,
     loadMyPrizes,
     loadProfileSummary,

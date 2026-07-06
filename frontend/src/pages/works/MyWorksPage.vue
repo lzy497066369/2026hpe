@@ -12,17 +12,23 @@ import backButtonBgUrl from '@/assets/image/common/buttom-bg-5.png'
 import editButtonBgUrl from '@/assets/image/common/buttom-bg.png'
 import multiEditButtonUrl from '@/assets/image/common/buttom-bg-2.png'
 import multiReturnButtonUrl from '@/assets/image/common/buttom-bg-4.png'
-import workInfoBgUrl from '@/assets/image/my-work/info-bg.png'
 import duoWorkInfoBgUrl from '@/assets/image/my-work/duo-info-bg.png'
+import WorkAudioTurntable from '@/components/business/works/WorkAudioTurntable.vue'
+import WorkVideoPreview from '@/components/business/works/WorkVideoPreview.vue'
+import { useStableViewport } from '@/composables/useStableViewport'
+import { workAuditStatusText } from '@/constants/statusMap'
 import { useActivityStore } from '@/stores/activity'
-import type { WorkItem } from '@/types/work'
+import type { WorkAuditStatus, WorkItem } from '@/types/work'
+import { resolveWorkMedia } from '@/utils/workMedia'
 import { getAppErrorMessage, showAppError } from '@/utils/message'
+import { goBack as navigateBack } from '@/utils/navigation'
 
 const router = useRouter()
 const activityStore = useActivityStore()
 const isLoading = shallowRef(false)
 const loadError = shallowRef('')
 const failedCoverIds = shallowRef<string[]>([])
+const { isCompactHeight, isWideAspect, viewportStyle } = useStableViewport()
 
 const works = computed(() => activityStore.works)
 const singleWork = computed(() => (works.value.length === 1 ? works.value[0] : null))
@@ -46,32 +52,37 @@ async function loadMyWorks() {
   }
 }
 
-function statusLabel(status: WorkItem['auditStatus']) {
-  if (status === 'approved') {
-    return '审核通过'
-  }
-
-  if (status === 'rejected') {
-    return '审核未通过'
-  }
-
-  return '审核中'
-}
-
 function typeLabel(work: WorkItem) {
-  return work.type === 'ai' ? '智能创作' : '传统创作'
+  return work.type === 'ai' ? 'AI 创作' : '传统创作'
 }
 
 function groupLabel(work: WorkItem) {
   return work.group === 'children' ? '儿童组' : '员工组'
 }
 
-function coverSrc(work: WorkItem) {
-  return work.coverUrl || work.contentUrl || ''
+function auditStatusLabel(status: WorkAuditStatus) {
+  return workAuditStatusText[status]
+}
+
+function workSerialLabel(work: WorkItem, index = 0) {
+  const serial = work.serial ?? (Number(work.id) || index + 1)
+  return serial.toString().padStart(3, '0')
+}
+
+function workMedia(work: WorkItem) {
+  return resolveWorkMedia(work)
 }
 
 function shouldShowCover(work: WorkItem) {
-  return Boolean(coverSrc(work)) && !failedCoverIds.value.includes(work.id)
+  return Boolean(workMedia(work)?.displayUrl) && !failedCoverIds.value.includes(work.id)
+}
+
+function isVideoWork(work: WorkItem) {
+  return workMedia(work)?.kind === 'video'
+}
+
+function isAudioWork(work: WorkItem) {
+  return workMedia(work)?.kind === 'audio'
 }
 
 function markCoverFailed(work: WorkItem) {
@@ -82,24 +93,28 @@ function markCoverFailed(work: WorkItem) {
   failedCoverIds.value = [...failedCoverIds.value, work.id]
 }
 
-function openWork(work: WorkItem) {
-  activityStore.selectWorkForDetail(work)
-  void router.push(`/works/detail/${work.type}/${work.id}`)
-}
-
 function editWork(work: WorkItem) {
   activityStore.selectWorkForDetail(work)
   void router.push(`/works/edit/${work.type}/${work.id}`)
 }
 
-function go(path: string) {
-  void router.push(path)
+function goBack() {
+  navigateBack(router)
 }
+
 </script>
 
 <template>
-  <main class="my-works-page" aria-label="我的作品">
-    <section class="my-works-stage" :style="{ backgroundImage: `url(${bgUrl})` }">
+  <main
+    class="my-works-page"
+    :class="{
+      'my-works-page--compact': isCompactHeight,
+      'my-works-page--wide': isWideAspect,
+    }"
+    aria-label="我的作品"
+    :style="{ ...viewportStyle, backgroundImage: `url(${bgUrl})` }"
+  >
+    <section class="my-works-stage">
       <header class="my-works-header">
         <img class="my-works-header__logo" :src="logoUrl" alt="HPE" />
       </header>
@@ -107,19 +122,42 @@ function go(path: string) {
       <section class="my-works-content">
         <p v-if="isLoading" class="my-works-state">作品加载中...</p>
         <p v-else-if="loadError" class="my-works-state my-works-state--error" role="alert">{{ loadError }}</p>
-        <p v-else-if="works.length === 0" class="my-works-state">暂未上传作品，先去发布你的创作吧。</p>
+        <section v-else-if="works.length === 0" class="my-works-empty" aria-label="空作品状态">
+          <p class="my-works-state">暂未上传作品，先去发布你的创作吧</p>
+          <button class="my-works-return my-works-empty__return" type="button" aria-label="返回" @click="goBack">
+            <span class="my-works-return__bg" :style="{ backgroundImage: `url(${multiReturnButtonUrl})` }" />
+            <span>返回</span>
+          </button>
+        </section>
 
         <section v-else-if="singleWork" class="my-works-single" aria-label="单个作品信息">
           <div class="my-works-single__frame" :style="{ backgroundImage: `url(${workFrameUrl})` }">
             <img
-              v-if="shouldShowCover(singleWork)"
+              v-if="shouldShowCover(singleWork) && !isVideoWork(singleWork) && !isAudioWork(singleWork)"
               class="my-works-single__cover"
-              :src="coverSrc(singleWork)"
+              :src="workMedia(singleWork)?.displayUrl"
               alt=""
               aria-hidden="true"
               @error="markCoverFailed(singleWork)"
             />
+            <WorkVideoPreview
+              v-else-if="shouldShowCover(singleWork) && isVideoWork(singleWork)"
+              class="my-works-single__cover"
+              :src="workMedia(singleWork)?.displayUrl ?? ''"
+              :poster="workMedia(singleWork)?.posterUrl"
+              label="作品视频"
+            />
+            <WorkAudioTurntable
+              v-else-if="shouldShowCover(singleWork) && isAudioWork(singleWork) && workMedia(singleWork)?.displayUrl"
+              class="my-works-audio"
+              :src="workMedia(singleWork)?.displayUrl ?? ''"
+            />
             <div v-else class="my-works-single__cover-fallback" aria-hidden="true">暂无图片</div>
+            <div class="my-works-cover-status">
+              <span class="my-works-cover-status__label">审核状态</span>
+              <strong class="my-works-cover-status__value">{{ auditStatusLabel(singleWork.auditStatus) }}</strong>
+            </div>
+            <span class="my-works-cover-serial" aria-hidden="true">{{ workSerialLabel(singleWork) }}</span>
           </div>
 
           <div class="my-works-votes" :style="{ backgroundImage: `url(${infoItemUrl})` }">
@@ -160,7 +198,7 @@ function go(path: string) {
           </section>
 
           <div class="my-works-single-actions">
-            <button class="my-works-single-actions__return" type="button" aria-label="返回首页" @click="go('/home')">
+            <button class="my-works-single-actions__return" type="button" aria-label="返回" @click="goBack">
               <span class="my-works-single-actions__bg" :style="{ backgroundImage: `url(${backButtonBgUrl})` }" />
               <span class="my-works-single-actions__text">返回</span>
             </button>
@@ -173,23 +211,44 @@ function go(path: string) {
 
         <section v-else-if="hasMultipleWorks" class="my-works-multiple" aria-label="多个作品列表">
           <article
-            v-for="work in works"
+            v-for="(work, index) in works"
             :key="work.id"
             class="my-works-card"
             :style="{ backgroundImage: `url(${duoWorkInfoBgUrl})` }"
           >
             <div class="my-works-card__cover-wrap">
               <img
-                v-if="shouldShowCover(work)"
+                v-if="shouldShowCover(work) && !isVideoWork(work) && !isAudioWork(work)"
                 class="my-works-card__cover"
-                :src="coverSrc(work)"
+                :src="workMedia(work)?.displayUrl"
                 alt=""
                 aria-hidden="true"
                 @error="markCoverFailed(work)"
               />
+              <WorkVideoPreview
+                v-else-if="shouldShowCover(work) && isVideoWork(work)"
+                class="my-works-card__cover"
+                :src="workMedia(work)?.displayUrl ?? ''"
+                :poster="workMedia(work)?.posterUrl"
+                label="作品视频"
+                :interactive="false"
+              />
+              <WorkAudioTurntable
+                v-else-if="shouldShowCover(work) && isAudioWork(work) && workMedia(work)?.displayUrl"
+                class="my-works-audio my-works-audio--card"
+                :src="workMedia(work)?.displayUrl ?? ''"
+                size="compact"
+              />
               <div v-else class="my-works-card__cover-fallback" aria-hidden="true">
                 暂无图片
               </div>
+              <div class="my-works-cover-status my-works-cover-status--card">
+                <span class="my-works-cover-status__label">审核状态</span>
+                <strong class="my-works-cover-status__value">{{ auditStatusLabel(work.auditStatus) }}</strong>
+              </div>
+              <span class="my-works-cover-serial my-works-cover-serial--card" aria-hidden="true">
+                {{ workSerialLabel(work, index) }}
+              </span>
             </div>
             <div class="my-works-card__body">
               <span>获得票数</span>
@@ -208,9 +267,9 @@ function go(path: string) {
       </section>
 
       <footer v-if="hasMultipleWorks" class="my-works-actions">
-        <button class="my-works-return" type="button" @click="go('/home')">
+        <button class="my-works-return" type="button" aria-label="返回" @click="goBack">
           <span class="my-works-return__bg" :style="{ backgroundImage: `url(${multiReturnButtonUrl})` }" />
-          <span>返回首页</span>
+          <span>返回</span>
         </button>
       </footer>
     </section>
@@ -219,27 +278,33 @@ function go(path: string) {
 
 <style scoped>
 .my-works-page {
+  --my-works-height: var(--stable-viewport-height, 100dvh);
+
+  position: fixed;
+  inset: 0;
   display: grid;
-  height: 100dvh;
+  width: var(--stable-viewport-width, 100vw);
+  height: var(--my-works-height);
   overflow: hidden;
+  overscroll-behavior: none;
   background: linear-gradient(180deg, #006bff 0%, #159bff 56%, #004fc8 100%);
+  background-position: center center;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
 }
 
 .my-works-stage {
-  --stage-width: min(100vw, 941px);
-  --content-width: min(calc(var(--stage-width) * 0.75), 706px);
+  --stage-width: min(var(--stable-viewport-width, 100vw), 941px);
+  --content-width: min(calc(var(--stage-width) * 0.7), 659px);
 
   position: relative;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   justify-items: center;
   width: var(--stage-width);
-  height: 100dvh;
+  height: var(--my-works-height);
   margin: 0 auto;
   overflow: hidden;
-  background-position: center center;
-  background-repeat: no-repeat;
-  background-size: cover;
 }
 
 .my-works-header {
@@ -247,12 +312,12 @@ function go(path: string) {
   z-index: 2;
   width: 100%;
   box-sizing: border-box;
-  padding: clamp(24px, 4.8vw, 45px) clamp(30px, 5.4vw, 51px) 0;
+  padding: clamp(24px, 4.8vw, 45px) clamp(24px, 4.6vw, 43px) 0;
 }
 
 .my-works-header__logo {
   display: block;
-  width: clamp(116px, 23.2vw, 218px);
+  width: clamp(80px, 15vw, 172px);
   height: auto;
   user-select: none;
   -webkit-user-drag: none;
@@ -287,6 +352,13 @@ function go(path: string) {
   max-width: 100%;
   min-width: 0;
   min-height: 0;
+}
+
+.my-works-empty {
+  display: grid;
+  justify-items: center;
+  gap: clamp(24px, 4vw, 36px);
+  width: 100%;
 }
 
 .my-works-single__frame {
@@ -327,13 +399,100 @@ function go(path: string) {
   width: 91.2%;
   height: 92%;
   color: #ffffff;
-  font-size: clamp(28px, 5vw, 46px);
+  font-size: clamp(28px, calc(var(--content-width) * 0.071), 46px);
   font-weight: 900;
   letter-spacing: 0.08em;
   background:
     linear-gradient(135deg, rgba(255, 255, 255, 0.12), rgba(104, 223, 255, 0.24)),
     rgba(0, 47, 160, 0.75);
-  text-shadow: 0 3px 0 #071962;
+}
+
+.my-works-audio {
+  position: absolute;
+  top: 4%;
+  left: 4.4%;
+  width: 91.2%;
+  height: 92%;
+}
+
+.my-works-audio--card {
+  position: static;
+  width: 100%;
+  height: 100%;
+}
+
+.my-works-cover-status {
+  position: absolute;
+  left: clamp(12px, calc(var(--content-width) * 0.024), 18px);
+  bottom: clamp(10px, calc(var(--content-width) * 0.022), 16px);
+  z-index: 4;
+  display: inline-grid;
+  grid-auto-flow: column;
+  align-items: center;
+  column-gap: clamp(8px, 1.8vw, 14px);
+  min-width: 0;
+  max-width: calc(100% - clamp(76px, calc(var(--content-width) * 0.16), 108px));
+  padding: clamp(6px, 1.2vw, 10px) clamp(12px, 2vw, 16px);
+  color: #ffffff;
+  background: rgba(7, 25, 98, 0.82);
+  border: 2px solid rgba(255, 255, 255, 0.88);
+  border-radius: 999px;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.22);
+}
+
+.my-works-cover-status--card {
+  left: clamp(8px, 1vw, 12px);
+  bottom: clamp(6px, 1vw, 10px);
+  max-width: calc(100% - clamp(64px, calc(var(--content-width) * 0.12), 84px));
+  padding: clamp(4px, 0.9vw, 7px) clamp(10px, 1.4vw, 12px);
+}
+
+.my-works-cover-status__label,
+.my-works-cover-status__value {
+  min-width: 0;
+  font-weight: 900;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.my-works-cover-status__label {
+  font-size: clamp(14px, calc(var(--content-width) * 0.028), 20px);
+}
+
+.my-works-cover-status__value {
+  color: #68dfff;
+  font-size: clamp(15px, calc(var(--content-width) * 0.032), 24px);
+}
+
+.my-works-cover-serial {
+  position: absolute;
+  right: clamp(8px, calc(var(--content-width) * 0.018), 14px);
+  bottom: clamp(8px, calc(var(--content-width) * 0.018), 14px);
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  min-width: clamp(32px, calc(var(--content-width) * 0.068), 45px);
+  height: clamp(25px, calc(var(--content-width) * 0.052), 35px);
+  padding: 0 0.42em;
+  color: #ffffff;
+  font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+  font-size: clamp(15px, calc(var(--content-width) * 0.035), 23px);
+  font-weight: 950;
+  line-height: 1;
+  background: rgba(7, 25, 98, 0.78);
+  border: 2px solid rgba(255, 255, 255, 0.82);
+  border-radius: 999px;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.22);
+  pointer-events: none;
+}
+
+.my-works-cover-serial--card {
+  right: clamp(5px, 1vw, 10px);
+  bottom: clamp(5px, 1vw, 10px);
+  min-width: clamp(25px, calc(var(--content-width) * 0.044), 36px);
+  height: clamp(21px, calc(var(--content-width) * 0.034), 28px);
+  padding: 0 0.45em;
+  font-size: clamp(12px, calc(var(--content-width) * 0.026), 18px);
 }
 
 .my-works-votes,
@@ -361,14 +520,14 @@ function go(path: string) {
 .my-works-votes strong,
 .my-works-detail__row span,
 .my-works-detail__row strong {
-  font-size: clamp(18px, 3.6vw, 36px);
+  font-size: clamp(13px, calc(var(--content-width) * 0.032), 34px);
   font-weight: 900;
   line-height: 1.15;
 }
 
 .my-works-votes strong {
   color: #f28a00;
-  font-size: clamp(35px, 7vw, 66px);
+  font-size: clamp(35px, calc(var(--content-width) * 0.094), 62px);
 }
 
 .my-works-detail {
@@ -410,22 +569,36 @@ function go(path: string) {
   height: auto;
   min-height: 0;
   aspect-ratio: 622 / 164;
-  padding-top: 4.6%;
+  padding-top: 3%;
+  padding-bottom: 3%;
 }
 
 .my-works-detail__row strong {
+  display: block;
   min-width: 0;
-  overflow: hidden;
   color: #1265ff;
-  text-overflow: ellipsis;
+  overflow-x: auto;
+  overflow-y: hidden;
   white-space: nowrap;
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.my-works-detail__row strong::-webkit-scrollbar {
+  display: none;
 }
 
 .my-works-detail__row--large strong {
-  display: -webkit-box;
-  white-space: normal;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
+  align-self: stretch;
+  height: 100%;
+  padding-right: 0.3em;
+  overflow-x: hidden;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .my-works-single-actions {
@@ -444,7 +617,6 @@ function go(path: string) {
   position: relative;
   display: block;
   width: 100%;
-  aspect-ratio: 390 / 120;
   padding: 0;
   cursor: pointer;
   background: transparent;
@@ -453,6 +625,14 @@ function go(path: string) {
   transition:
     filter 180ms ease,
     transform 180ms ease;
+}
+
+.my-works-single-actions__return {
+  aspect-ratio: 254 / 80;
+}
+
+.my-works-single-actions__edit {
+  aspect-ratio: 390 / 120;
 }
 
 .my-works-single-actions__bg {
@@ -471,15 +651,10 @@ function go(path: string) {
   place-items: center;
   color: #ffffff;
   padding-bottom: 0.04em;
-  font-size: clamp(24px, 4.8vw, 44px);
+  font-size: clamp(24px, calc(var(--content-width) * 0.064), 42px);
+  transform: translateY(-2px);
   font-weight: 900;
   line-height: 1;
-  text-shadow:
-    3px 0 0 #000000,
-    -3px 0 0 #000000,
-    0 3px 0 #000000,
-    0 -3px 0 #000000,
-    0 5px 0 rgba(0, 0, 0, 0.35);
 }
 
 .my-works-single-actions__return:active,
@@ -492,6 +667,10 @@ function go(path: string) {
   filter: brightness(1.04) drop-shadow(0 8px 14px rgba(0, 68, 255, 0.2));
 }
 
+.my-works-empty__return {
+  width: min(100%, 518px);
+}
+
 .my-works-multiple {
   display: grid;
   align-content: start;
@@ -499,7 +678,7 @@ function go(path: string) {
   gap: clamp(16px, 3.6vw, 34px);
   width: 100%;
   min-height: 0;
-  max-height: calc(100dvh - clamp(88px, 14vw, 132px) - clamp(64px, 9vw, 88px));
+  max-height: calc(var(--my-works-height) - clamp(154px, 23vw, 220px) - clamp(64px, 9vw, 88px));
   overflow-x: hidden;
   overflow-y: auto;
   padding: clamp(2px, 0.6vw, 6px) 0 clamp(6px, 1.2vw, 12px);
@@ -578,7 +757,7 @@ function go(path: string) {
   width: 100%;
   height: 100%;
   color: #1265ff;
-  font-size: clamp(28px, 5vw, 46px);
+  font-size: clamp(28px, calc(var(--content-width) * 0.071), 46px);
   font-weight: 900;
   letter-spacing: 0.08em;
   background:
@@ -604,13 +783,13 @@ function go(path: string) {
 
 .my-works-card__body strong {
   color: #f28a00;
-  font-size: clamp(25px, 5.2vw, 49px);
+  font-size: clamp(25px, calc(var(--content-width) * 0.07), 46px);
   line-height: 1;
 }
 
 .my-works-card__body span {
   color: #071962;
-  font-size: clamp(18px, 3.6vw, 34px);
+  font-size: clamp(18px, calc(var(--content-width) * 0.049), 32px);
   line-height: 1;
 }
 
@@ -621,10 +800,10 @@ function go(path: string) {
   display: grid;
   place-items: center;
   width: var(--card-button-width);
-  height: var(--card-button-height);
+  height: var(--card-button-height );
   padding: 0 0 0.08em;
   color: #ffffff;
-  font-size: clamp(22px, 4.3vw, 41px);
+  font-size: clamp(22px, calc(var(--content-width) * 0.058), 38px);
   font-weight: 900;
   letter-spacing: 0.04em;
   cursor: pointer;
@@ -633,12 +812,6 @@ function go(path: string) {
   background-repeat: no-repeat;
   background-size: 100% 100%;
   border: 0;
-  text-shadow:
-    3px 0 0 #000000,
-    -3px 0 0 #000000,
-    0 3px 0 #000000,
-    0 -3px 0 #000000,
-    0 5px 0 rgba(0, 0, 0, 0.35);
   transition:
     filter 180ms ease,
     transform 180ms ease;
@@ -661,9 +834,9 @@ function go(path: string) {
 }
 
 .my-works-state {
-  padding: clamp(38px, 7vw, 70px) clamp(22px, 4vw, 40px);
+  padding: clamp(38px, 7vw, 70px) clamp(16px, 2vw, 40px);
   margin: clamp(40px, 8vw, 74px) 0 0;
-  font-size: clamp(24px, 5vw, 48px);
+  font-size: clamp(24px, calc(var(--content-width) * 0.067), 44px);
   font-weight: 900;
   line-height: 1.25;
   text-align: center;
@@ -687,7 +860,7 @@ function go(path: string) {
 .my-works-return {
   position: relative;
   display: block;
-  width: min(100%, 614px);
+  width: min(100%, 518px);
   aspect-ratio: 518 / 97;
   justify-self: center;
   padding: 0;
@@ -711,44 +884,30 @@ function go(path: string) {
   display: grid;
   place-items: center;
   color: #ffffff;
-  font-size: clamp(27px, 5.7vw, 54px);
+  font-size: clamp(27px, calc(var(--content-width) * 0.076), 50px);
   font-weight: 900;
   line-height: 1;
-  text-shadow:
-    2px 0 0 #000000,
-    -2px 0 0 #000000,
-    0 2px 0 #000000,
-    0 -2px 0 #000000,
-    0 4px 0 rgba(0, 0, 0, 0.35);
 }
 
-@media (min-aspect-ratio: 3 / 4) {
-  .my-works-stage {
-    --stage-width: min(calc(100dvh * 941 / 1672), 941px);
-  }
+.my-works-page--compact .my-works-stage {
+  --content-width: min(calc(var(--stage-width) * 0.7), 659px);
 }
 
-@media (max-height: 760px) {
-  .my-works-stage {
-    --content-width: min(calc(var(--stage-width) * 0.75), 706px);
-  }
+.my-works-page--compact .my-works-single {
+  gap: clamp(8px, 1.6vw, 15px);
+}
 
-  .my-works-single {
-    gap: clamp(8px, 1.6vw, 15px);
-  }
+.my-works-page--compact .my-works-detail {
+  gap: clamp(7px, 1.4vw, 12px);
+  padding-top: 5%;
+  padding-bottom: 5%;
+}
 
-  .my-works-detail {
-    gap: clamp(7px, 1.4vw, 12px);
-    padding-top: 5%;
-    padding-bottom: 5%;
-  }
+.my-works-page--compact .my-works-single-actions {
+  padding-top: 0;
+}
 
-  .my-works-single-actions {
-    padding-top: 0;
-  }
-
-  .my-works-multiple {
-    max-height: calc(100dvh - clamp(76px, 12vw, 112px) - clamp(54px, 8vw, 78px));
-  }
+.my-works-page--compact .my-works-multiple {
+  max-height: calc(var(--my-works-height) - clamp(142px, 21vw, 200px) - clamp(54px, 8vw, 78px));
 }
 </style>

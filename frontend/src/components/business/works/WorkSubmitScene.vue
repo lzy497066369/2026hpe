@@ -1,22 +1,32 @@
 <script setup lang="ts">
-import { computed, reactive, shallowRef } from 'vue'
+import { computed, reactive, shallowRef, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
+import { ActionSheet } from 'vant'
+import type { ActionSheetAction } from 'vant'
 
 import logoUrl from '@/assets/image/logo.png'
 import infoBgUrl from '@/assets/image/common/info-bg.png'
 import infoItemBgUrl from '@/assets/image/common/info-item-bg.png'
-import primaryButtonUrl from '@/assets/image/common/buttom-bg-2.png'
+import primaryButtonUrl from '@/assets/image/common/buttom-bg.png'
+import popUpBgUrl from '@/assets/image/common/pop-up-bg.png'
 import bgUrl from '@/assets/image/common/work-page-bg.png'
 import returnButtonUrl from '@/assets/image/common/buttom-bg-4.png'
-import submitSuccessDialogUrl from '@/assets/image/release-work/return-buttom-bg.png'
+import submitSuccessIconUrl from '@/assets/image/release-work/chenggong.png'
 import descriptionBgUrl from '@/assets/image/release-work/zuopinmiaoshu.png'
 import promptTextBgUrl from '@/assets/image/release-work/zuopinmiaoshu-2.png'
+import submitTipIconUrl from '@/assets/image/release-work/tishi.png'
 import releaseWorkBgUrl from '@/assets/image/release-work/work-bg.png'
 import releaseWorkBorderUrl from '@/assets/image/release-work/work-border-bg.png'
+import WorkAudioTurntable from '@/components/business/works/WorkAudioTurntable.vue'
+import WorkVideoPreview from '@/components/business/works/WorkVideoPreview.vue'
+import { useStableInputFocus } from '@/composables/useStableInputFocus'
+import { useStableViewport } from '@/composables/useStableViewport'
 import { useLocalUpload } from '@/composables/useLocalUpload'
+import { limitWorkText, WORK_FIELD_LIMITS } from '@/constants/workFormLimits'
 import { useActivityStore } from '@/stores/activity'
 import type { WorkGroup, WorkItem, WorkType } from '@/types/work'
 import { getAppErrorMessage, showAppError } from '@/utils/message'
+import { goBack as navigateBack } from '@/utils/navigation'
 
 interface Props {
   type: WorkType
@@ -31,12 +41,32 @@ interface FormState {
   promptText: string
 }
 
+type UploadMediaType = 'image' | 'video' | 'audio'
+
+interface UploadMediaOption {
+  type: UploadMediaType
+  label: string
+  accept: string[]
+}
+
+interface UploadMediaAction extends ActionSheetAction {
+  type: UploadMediaType
+}
+
 const props = defineProps<Props>()
 
 const router = useRouter()
 const activityStore = useActivityStore()
 const isSubmitting = shallowRef(false)
+const shouldShowSubmitConfirmDialog = shallowRef(false)
 const submittedWork = shallowRef<WorkItem | null>(null)
+const pageRef = useTemplateRef<HTMLElement>('page')
+const fileInputRef = useTemplateRef<HTMLInputElement>('fileInput')
+const selectedUploadType = shallowRef<UploadMediaType>('image')
+const shouldShowMediaPicker = shallowRef(false)
+const { isCompactHeight, isWideAspect, viewportStyle } = useStableViewport()
+
+useStableInputFocus(pageRef)
 
 const form = reactive<FormState>({
   type: props.type,
@@ -48,30 +78,50 @@ const form = reactive<FormState>({
 })
 
 const isAiWork = computed(() => form.type === 'ai')
-const categoryLabel = computed(() => (isAiWork.value ? '智能创作' : '传统创作'))
+const categoryLabel = computed(() => (isAiWork.value ? 'AI 创作' : '传统创作'))
 const groupLabel = computed(() => (form.group === 'children' ? '儿童组' : '员工组'))
+const shouldShowSubmitSuccessDialog = computed(() => submittedWork.value !== null)
+const titlePlaceholder = computed(() => `请输入（${WORK_FIELD_LIMITS.title} 字符内）`)
+const toolNamePlaceholder = computed(() => `请输入（${WORK_FIELD_LIMITS.toolName} 字符内）`)
+const promptTextPlaceholder = computed(() => `请输入作品生成提示词\n（${WORK_FIELD_LIMITS.promptText} 字符内）`)
+const descriptionPlaceholder = computed(() => `请输入（${WORK_FIELD_LIMITS.description} 字符内）`)
+const uploadMediaOptions: UploadMediaOption[] = [
+  { type: 'image', label: '图片', accept: ['image/*'] },
+  { type: 'video', label: '视频', accept: ['video/*', '.mp4'] },
+  { type: 'audio', label: '音频', accept: ['audio/mpeg', 'audio/mp3', '.mp3'] },
+]
+const uploadMediaActions = computed<UploadMediaAction[]>(() =>
+  uploadMediaOptions.map((option) => ({
+    type: option.type,
+    name: option.label,
+  }))
+)
+const activeUploadOption = computed(() => uploadMediaOptions.find((item) => item.type === selectedUploadType.value) ?? uploadMediaOptions[0])
+const uploadAccept = computed(() => activeUploadOption.value.accept)
+const uploadAcceptText = computed(() => uploadAccept.value.join(','))
 const upload = useLocalUpload({
   usageType: 'work_content',
-  accept: ['image/*'],
-  formatErrorMessage: '文件格式不符合要求，请选择图片文件。',
+  accept: uploadAccept,
+  formatErrorMessage: '文件格式不符合要求，请重新选择对应类型文件。',
 })
-const uploadLabel = computed(() => upload.fileSummaryLabel.value)
 const uploadStatusText = computed(() => {
   if (upload.status.value === 'uploading') {
     return `上传中 ${upload.progress.value}%`
   }
 
   if (upload.status.value === 'uploaded') {
-    return '上传成功，待业务提交确认'
+    return '上传成功，待管理员提交确认'
   }
 
   if (upload.status.value === 'error') {
     return upload.errorMessage.value
   }
 
-  return '支持图片文件，文件大小 20M 以内'
+  return '支持图片、视频或音频文件，文件大小 20M 以内'
 })
 const shouldShowUploadStatus = computed(() => upload.status.value !== 'idle')
+const shouldShowVisualPreview = computed(() => upload.previewUrl.value && upload.fileKind.value !== 'audio')
+const shouldShowAudioPreview = computed(() => upload.previewUrl.value && upload.fileKind.value === 'audio')
 
 function getValidationMessage() {
   if (!form.title.trim()) {
@@ -91,10 +141,39 @@ function getValidationMessage() {
   }
 
   if (!upload.canSubmit.value) {
-    return '请先上传作品图片。'
+    return '请先上传作品文件。'
   }
 
   return ''
+}
+
+function requestSubmitWork() {
+  if (isSubmitting.value) {
+    return
+  }
+
+  const validationMessage = getValidationMessage()
+  if (validationMessage) {
+    showAppError(validationMessage)
+    return
+  }
+
+  shouldShowSubmitConfirmDialog.value = true
+}
+
+function closeSubmitConfirmDialog() {
+  if (!isSubmitting.value) {
+    shouldShowSubmitConfirmDialog.value = false
+  }
+}
+
+async function confirmSubmitWork() {
+  if (isSubmitting.value) {
+    return
+  }
+
+  shouldShowSubmitConfirmDialog.value = false
+  await submitWork()
 }
 
 async function submitWork() {
@@ -110,7 +189,7 @@ async function submitWork() {
 
   const committedFile = upload.markCommitted()
   if (!committedFile) {
-    showAppError('请先上传作品图片。')
+    showAppError('请先上传作品文件。')
     return
   }
 
@@ -120,7 +199,10 @@ async function submitWork() {
     submittedWork.value = await activityStore.submitWork({
       ...form,
       type: form.type,
-      description: form.description,
+      title: limitWorkText(form.title, WORK_FIELD_LIMITS.title),
+      description: limitWorkText(form.description, WORK_FIELD_LIMITS.description),
+      toolName: limitWorkText(form.toolName, WORK_FIELD_LIMITS.toolName),
+      promptText: limitWorkText(form.promptText, WORK_FIELD_LIMITS.promptText),
       uploadedFile: committedFile,
     })
   } catch (error) {
@@ -131,7 +213,26 @@ async function submitWork() {
 }
 
 function goBack() {
-  void router.push('/works/home')
+  navigateBack(router)
+}
+
+function openMediaPicker() {
+  shouldShowMediaPicker.value = true
+}
+
+function closeMediaPicker() {
+  shouldShowMediaPicker.value = false
+}
+
+function chooseUploadType(type: UploadMediaType) {
+  selectedUploadType.value = type
+  upload.clearFile()
+  closeMediaPicker()
+  window.setTimeout(() => fileInputRef.value?.click(), 0)
+}
+
+function chooseUploadAction(action: ActionSheetAction) {
+  chooseUploadType((action as UploadMediaAction).type)
 }
 
 function viewMyWorks() {
@@ -140,42 +241,70 @@ function viewMyWorks() {
 </script>
 
 <template>
-  <main class="work-submit-page" :aria-label="isAiWork ? '上传智能创作作品' : '上传传统作品'">
-    <section class="work-submit-stage" :style="{ backgroundImage: `url(${bgUrl})` }">
+  <main
+    ref="page"
+    class="work-submit-page"
+    :class="{ 'work-submit-page--compact': isCompactHeight, 'work-submit-page--wide': isWideAspect }"
+    :aria-label="isAiWork ? '上传AI 创作作品' : '上传传统作品'"
+    :style="{ ...viewportStyle, backgroundImage: `url(${bgUrl})` }"
+  >
+    <section class="work-submit-stage">
       <header class="work-submit-header">
         <img class="work-submit-header__logo" :src="logoUrl" alt="HPE" />
       </header>
 
-      <form class="work-submit-content" @submit.prevent="submitWork">
-        <label
+      <form class="work-submit-content" @submit.prevent="requestSubmitWork">
+        <div
           class="work-submit-upload"
           :class="`work-submit-upload--${upload.status.value}`"
           :style="{
             backgroundImage: `url(${releaseWorkBgUrl})`,
             borderImageSource: `url(${releaseWorkBorderUrl})`,
           }"
+          role="button"
+          tabindex="0"
+          aria-label="选择并上传作品文件"
+          @click="openMediaPicker"
+          @keydown.enter.prevent="openMediaPicker"
+          @keydown.space.prevent="openMediaPicker"
         >
           <input
+            ref="fileInput"
             class="work-submit-upload__input"
             type="file"
-            accept="image/*"
+            :accept="uploadAcceptText"
             aria-label="上传作品文件"
+            tabindex="-1"
+            @click.stop
             @change="upload.selectFile"
           />
           <img
-            v-if="upload.previewUrl.value"
+            v-if="shouldShowVisualPreview && upload.fileKind.value === 'image'"
             class="work-submit-upload__preview"
             :src="upload.previewUrl.value"
             alt=""
             aria-hidden="true"
           />
-          <span v-if="!upload.previewUrl.value" class="work-submit-upload__placeholder">上传作品</span>
-          <span v-else-if="uploadLabel" class="work-submit-upload__text">{{ uploadLabel }}</span>
+          <WorkVideoPreview
+            v-else-if="shouldShowVisualPreview"
+            class="work-submit-upload__preview"
+            :src="upload.previewUrl.value"
+            label="作品视频预览"
+            @click.stop
+          />
+          <WorkAudioTurntable
+            v-else-if="shouldShowAudioPreview && upload.previewUrl.value"
+            class="work-submit-upload__audio"
+            :src="upload.previewUrl.value"
+            :label="upload.fileSummaryLabel.value || '音频作品'"
+            @click.stop
+          />
+          <span v-if="!upload.previewUrl.value" class="work-submit-upload__placeholder"></span>
           <span v-if="shouldShowUploadStatus" class="work-submit-upload__status">
             {{ uploadStatusText }}
           </span>
-          <span v-else-if="!upload.previewUrl.value" class="work-submit-upload__hint">*作品大小限制在20M 以内</span>
-        </label>
+          <span v-else-if="!upload.previewUrl.value" class="work-submit-upload__hint">*支持图片/视频/音频，作品大小限制在20M 以内</span>
+        </div>
 
         <section
           class="work-submit-panel"
@@ -184,7 +313,12 @@ function viewMyWorks() {
         >
           <label class="work-submit-field" :style="{ backgroundImage: `url(${infoItemBgUrl})` }">
             <span class="work-submit-field__label">作品标题</span>
-            <input v-model="form.title" class="work-submit-field__control" placeholder="请输入" />
+            <input
+              v-model="form.title"
+              class="work-submit-field__control"
+              :placeholder="titlePlaceholder"
+              :maxlength="WORK_FIELD_LIMITS.title"
+            />
           </label>
 
           <label class="work-submit-field work-submit-field--select" :style="{ backgroundImage: `url(${infoItemBgUrl})` }">
@@ -201,13 +335,18 @@ function viewMyWorks() {
             <span class="work-submit-field__value">{{ categoryLabel }}</span>
             <select v-model="form.type" class="work-submit-field__native" aria-label="作品分类">
               <option value="traditional">传统创作</option>
-              <option value="ai">智能创作</option>
+              <option value="ai">AI 创作</option>
             </select>
           </label>
 
           <label v-if="isAiWork" class="work-submit-field" :style="{ backgroundImage: `url(${infoItemBgUrl})` }">
             <span class="work-submit-field__label">创作工具</span>
-            <input v-model="form.toolName" class="work-submit-field__control" placeholder="请输入" />
+            <input
+              v-model="form.toolName"
+              class="work-submit-field__control"
+              :placeholder="toolNamePlaceholder"
+              :maxlength="WORK_FIELD_LIMITS.toolName"
+            />
           </label>
 
           <label
@@ -215,11 +354,12 @@ function viewMyWorks() {
             class="work-submit-field work-submit-field--prompt"
             :style="{ backgroundImage: `url(${promptTextBgUrl})` }"
           >
-            <span class="work-submit-field__label">提示词</span>
+            <span class="work-submit-field__label">作品描述</span>
             <textarea
               v-model="form.promptText"
               class="work-submit-field__control work-submit-field__control--prompt"
-              placeholder="请输入"
+              :placeholder="promptTextPlaceholder"
+              :maxlength="WORK_FIELD_LIMITS.promptText"
             />
           </label>
 
@@ -232,7 +372,8 @@ function viewMyWorks() {
             <textarea
               v-model="form.description"
               class="work-submit-field__control work-submit-field__control--area"
-              placeholder="请输入"
+              :placeholder="descriptionPlaceholder"
+              :maxlength="WORK_FIELD_LIMITS.description"
             />
           </label>
         </section>
@@ -249,7 +390,7 @@ function viewMyWorks() {
         <button
           class="work-submit-return"
           type="button"
-          aria-label="返回才艺大赛首页"
+          aria-label="返回"
           :style="{ backgroundImage: `url(${returnButtonUrl})` }"
           @click="goBack"
         >
@@ -257,17 +398,65 @@ function viewMyWorks() {
         </button>
       </form>
 
+      <ActionSheet
+        v-model:show="shouldShowMediaPicker"
+        class="work-submit-picker"
+        title="选择上传类型"
+        description="请选择作品文件类型"
+        cancel-text="取消"
+        teleport="body"
+        :actions="uploadMediaActions"
+        @select="chooseUploadAction"
+        @cancel="closeMediaPicker"
+      />
+
       <div
-        v-if="submittedWork"
+        v-if="shouldShowSubmitConfirmDialog"
+        class="work-submit-dialog work-submit-confirm-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label="作品提交前提醒"
+      >
+        <div class="work-submit-dialog__backdrop" aria-hidden="true" @click="closeSubmitConfirmDialog" />
+        <section class="work-submit-dialog__panel work-submit-confirm-dialog__panel">
+          <img class="work-submit-dialog__bg" :src="popUpBgUrl" alt="" aria-hidden="true" />
+          <img class="work-submit-confirm-dialog__mark" :src="submitTipIconUrl" alt="" aria-hidden="true" />
+          <p class="work-submit-confirm-dialog__message">
+            <span>作品上传后无法删除</span>
+            <span>只可对作品标题、描述进行调整</span>
+            <span>无法修改作品的分组和类型</span>
+            <span>请谨慎填写</span>
+          </p>
+          <button
+            class="work-submit-dialog__confirm work-submit-confirm-dialog__confirm"
+            type="button"
+            aria-label="确认提交作品"
+            :disabled="isSubmitting"
+            @click="confirmSubmitWork"
+          >
+            <span class="work-submit-dialog__confirm-bg" :style="{ backgroundImage: `url(${primaryButtonUrl})` }" />
+            <span class="work-submit-dialog__confirm-text">{{ isSubmitting ? '提交中' : '确认' }}</span>
+          </button>
+        </section>
+      </div>
+
+      <div
+        v-if="shouldShowSubmitSuccessDialog"
         class="work-submit-dialog"
         role="dialog"
         aria-modal="true"
         aria-label="作品提交成功"
       >
         <div class="work-submit-dialog__backdrop" aria-hidden="true" />
-        <button class="work-submit-dialog__confirm" type="button" aria-label="提交成功，确定" @click="viewMyWorks">
-          <img :src="submitSuccessDialogUrl" alt="" aria-hidden="true" />
-        </button>
+        <section class="work-submit-dialog__panel">
+          <img class="work-submit-dialog__bg" :src="popUpBgUrl" alt="" aria-hidden="true" />
+          <img class="work-submit-dialog__icon" :src="submitSuccessIconUrl" alt="" aria-hidden="true" />
+          <p class="work-submit-dialog__title">提交成功</p>
+          <button class="work-submit-dialog__confirm" type="button" aria-label="提交成功，确定" @click="viewMyWorks">
+            <span class="work-submit-dialog__confirm-bg" :style="{ backgroundImage: `url(${primaryButtonUrl})` }" />
+            <span class="work-submit-dialog__confirm-text">确定</span>
+          </button>
+        </section>
       </div>
     </section>
   </main>
@@ -275,44 +464,51 @@ function viewMyWorks() {
 
 <style scoped>
 .work-submit-page {
+  --work-submit-height: var(--stable-viewport-height, 100dvh);
+
+  position: fixed;
+  inset: 0;
   display: grid;
-  height: 100dvh;
+  width: var(--stable-viewport-width, 100vw);
+  height: var(--work-submit-height);
   overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: manipulation;
   background:
     linear-gradient(180deg, #006bff 0%, #159bff 56%, #004fc8 100%);
+  background-position: center center;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
 }
 
 .work-submit-stage {
-  --stage-width: min(100vw, 941px);
+  --stage-width: min(var(--stable-viewport-width, 100vw), 941px);
 
   position: relative;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   width: var(--stage-width);
-  height: 100dvh;
+  height: var(--work-submit-height);
   margin: 0 auto;
   overflow: hidden;
-  background-position: center center;
-  background-repeat: no-repeat;
-  background-size: cover;
 }
 
 .work-submit-header {
   position: relative;
   z-index: 2;
-  padding: clamp(24px, 4.8vw, 45px) clamp(30px, 5.4vw, 51px) 0;
+  padding: clamp(24px, 4.8vw, 45px) clamp(24px, 4.6vw, 43px) 0;
 }
 
 .work-submit-header__logo {
   display: block;
-  width: clamp(116px, 23.2vw, 218px);
+  width: clamp(80px, 15vw, 172px);
   height: auto;
   user-select: none;
   -webkit-user-drag: none;
 }
 
 .work-submit-content {
-  --content-width: min(calc(var(--stage-width) * 0.75), 704px);
+  --content-width: min(calc(var(--stage-width) * 0.7), 659px);
 
   position: relative;
   z-index: 2;
@@ -320,9 +516,15 @@ function viewMyWorks() {
   flex-direction: column;
   align-items: center;
   gap: clamp(9px, 1.65vw, 15px);
-  width: min(var(--content-width), calc(100vw - 42px));
+  width: min(var(--content-width), calc(var(--stable-viewport-width, 100vw) - 42px));
+  min-height: 0;
+  max-height: 100%;
   margin: 0 auto;
   padding: clamp(6px, 1.4vw, 14px) 0 clamp(18px, 3vw, 30px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 .work-submit-upload {
@@ -332,7 +534,7 @@ function viewMyWorks() {
   flex: 0 0 auto;
   width: 100%;
   height: calc(var(--content-width) * 484 / 712);
-  max-height: 29dvh;
+  max-height: calc(var(--work-submit-height) * 0.29);
   overflow: hidden;
   box-sizing: border-box;
   background-color: #002d9d;
@@ -361,38 +563,17 @@ function viewMyWorks() {
   line-height: 1;
   text-align: center;
   white-space: nowrap;
-  text-shadow:
-    0 2px 0 #15338d,
-    0 0 8px rgba(83, 248, 255, 0.75);
   transform: translate(-50%, -50%);
 }
 
 .work-submit-upload__input {
   position: absolute;
-  inset: 0;
+  width: 1px;
+  height: 1px;
   z-index: 3;
-  width: 100%;
-  height: 100%;
   padding: 0;
-  cursor: pointer;
   opacity: 0;
-}
-
-.work-submit-upload__text {
-  position: relative;
-  z-index: 2;
-  max-width: 70%;
-  overflow: hidden;
-  color: #ffffff;
-  font-size: clamp(18px, calc(var(--content-width) * 0.06), 48px);
-  font-weight: 900;
-  line-height: 1.15;
-  text-align: center;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-shadow:
-    0 3px 0 #1235b0,
-    0 0 10px rgba(80, 245, 255, 0.55);
+  pointer-events: none;
 }
 
 .work-submit-upload__preview {
@@ -409,6 +590,12 @@ function viewMyWorks() {
   -webkit-user-drag: none;
 }
 
+.work-submit-upload__audio {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
 .work-submit-upload__status {
   position: relative;
   z-index: 2;
@@ -418,9 +605,6 @@ function viewMyWorks() {
   font-weight: 900;
   line-height: 1.25;
   text-align: center;
-  text-shadow:
-    0 2px 0 #1235b0,
-    0 0 10px rgba(80, 245, 255, 0.55);
 }
 
 .work-submit-upload__status {
@@ -445,9 +629,6 @@ function viewMyWorks() {
   font-weight: 900;
   line-height: 1.15;
   text-align: center;
-  text-shadow:
-    0 2px 0 #15338d,
-    0 0 8px rgba(83, 248, 255, 0.62);
 }
 
 .work-submit-upload--error .work-submit-upload__status {
@@ -458,10 +639,10 @@ function viewMyWorks() {
   display: grid;
   align-content: start;
   flex: 0 0 auto;
-  gap: clamp(9px, 1.8vw, 16px);
+  gap: clamp(7px, 1.25vw, 16px);
   width: 100%;
   height: calc(var(--content-width) * 708 / 706);
-  max-height: 43dvh;
+  max-height: calc(var(--work-submit-height) * 0.43);
   box-sizing: border-box;
   padding: 6.1% 5.9%;
   background-position: center;
@@ -472,7 +653,7 @@ function viewMyWorks() {
 .work-submit-panel--ai {
   gap: clamp(5px, 1vw, 9px);
   height: calc(var(--content-width) * 800 / 706);
-  max-height: 48dvh;
+  max-height: calc(var(--work-submit-height) * 0.48);
   padding-top: 5.2%;
   padding-bottom: 5.2%;
 }
@@ -480,7 +661,7 @@ function viewMyWorks() {
 .work-submit-field {
   position: relative;
   display: grid;
-  grid-template-columns: 28% minmax(0, 1fr);
+  grid-template-columns: 30% minmax(0, 1fr);
   align-items: center;
   width: 100%;
   height: calc((var(--content-width) * 0.882) * 102 / 622);
@@ -508,7 +689,7 @@ function viewMyWorks() {
 .work-submit-field__value,
 .work-submit-field__control {
   color: #071962;
-  font-size: clamp(15px, calc(var(--content-width) * 0.052), 36px);
+  font-size: clamp(13px, calc(var(--content-width) * 0.032), 36px);
   font-weight: 900;
   line-height: 1.18;
 }
@@ -533,6 +714,12 @@ function viewMyWorks() {
   outline: 0;
 }
 
+.work-submit-primary:focus-visible,
+.work-submit-return:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 4px;
+}
+
 .work-submit-field__control::placeholder {
   color: #1472ff;
   opacity: 1;
@@ -546,6 +733,10 @@ function viewMyWorks() {
 .work-submit-field__control--prompt {
   height: clamp(54px, 10vw, 104px);
   resize: none;
+}
+
+.work-submit-field__control--prompt::placeholder {
+  white-space: pre-line;
 }
 
 .work-submit-field__value {
@@ -582,7 +773,7 @@ function viewMyWorks() {
   height: calc(min(var(--content-width) * 0.966, 680px) * 120 / 680);
   padding: 0;
   color: #ffffff;
-  font-size: clamp(24px, calc(var(--content-width) * 0.078), 55px);
+  font-size: clamp(22px, calc(var(--content-width) * 0.060), 55px);
   font-weight: 900;
   line-height: 1;
   cursor: pointer;
@@ -591,15 +782,6 @@ function viewMyWorks() {
   background-repeat: no-repeat;
   background-size: 100% 100%;
   border: 0;
-  text-shadow:
-    3px 0 0 #0b0500,
-    -3px 0 0 #0b0500,
-    0 3px 0 #0b0500,
-    0 -3px 0 #0b0500,
-    2px 2px 0 #0b0500,
-    -2px 2px 0 #0b0500,
-    2px -2px 0 #0b0500,
-    -2px -2px 0 #0b0500;
   transition:
     filter 180ms ease,
     transform 180ms ease;
@@ -619,7 +801,7 @@ function viewMyWorks() {
   height: calc(min(var(--content-width) * 0.966, 680px) * 120 / 680);
   padding: 0;
   color: #ffffff;
-  font-size: clamp(24px, calc(var(--content-width) * 0.078), 55px);
+  font-size: clamp(22px, calc(var(--content-width) * 0.060), 55px);
   font-weight: 900;
   line-height: 1;
   cursor: pointer;
@@ -628,15 +810,6 @@ function viewMyWorks() {
   background-repeat: no-repeat;
   background-size: 100% 100%;
   border: 0;
-  text-shadow:
-    3px 0 0 #0b0500,
-    -3px 0 0 #0b0500,
-    0 3px 0 #0b0500,
-    0 -3px 0 #0b0500,
-    2px 2px 0 #0b0500,
-    -2px 2px 0 #0b0500,
-    2px -2px 0 #0b0500,
-    -2px -2px 0 #0b0500;
   transition:
     filter 180ms ease,
     transform 180ms ease;
@@ -661,24 +834,59 @@ function viewMyWorks() {
   padding: clamp(20px, 5vw, 48px);
 }
 
+.work-submit-picker {
+  --van-action-sheet-header-font-size: clamp(20px, 5vw, 28px);
+  --van-action-sheet-description-font-size: clamp(13px, 3.5vw, 18px);
+  --van-action-sheet-item-font-size: clamp(18px, 4.8vw, 26px);
+  --van-action-sheet-item-text-color: #071962;
+  --van-action-sheet-cancel-text-color: #1265ff;
+  --van-action-sheet-item-background: #ffffff;
+  --van-action-sheet-cancel-padding-color: rgba(7, 25, 98, 0.08);
+
+  width: min(100vw, 941px);
+  right: 0;
+  left: 0;
+  overflow: hidden;
+  margin: 0 auto;
+  background: rgba(255, 247, 217, 0.98);
+  border-radius: clamp(18px, 4vw, 34px) clamp(18px, 4vw, 34px) 0 0;
+  box-shadow: 0 -18px 56px rgba(0, 20, 74, 0.28);
+}
+
+.work-submit-picker :deep(.van-action-sheet__header),
+.work-submit-picker :deep(.van-action-sheet__item),
+.work-submit-picker :deep(.van-action-sheet__cancel) {
+  font-weight: 900;
+}
+
+.work-submit-picker :deep(.van-action-sheet__description) {
+  padding-top: 0;
+  color: rgba(7, 25, 98, 0.72);
+  font-weight: 800;
+}
+
+.work-submit-picker :deep(.van-action-sheet__item),
+.work-submit-picker :deep(.van-action-sheet__cancel) {
+  min-height: clamp(54px, 12vw, 82px);
+}
+
 .work-submit-dialog__backdrop {
   position: absolute;
   inset: 0;
   background: rgba(0, 20, 74, 0.64);
 }
 
-.work-submit-dialog__confirm {
+.work-submit-dialog__panel {
+  --dialog-width: clamp(280px, 50vw, 520px);
+
   position: relative;
   z-index: 1;
-  width: min(calc(var(--stage-width) * 0.82), 617px);
-  padding: 0;
-  cursor: pointer;
-  background: transparent;
-  border: 0;
+  width: min(var(--dialog-width), calc(var(--stage-width) - 40px));
+  container-type: inline-size;
   filter: drop-shadow(0 clamp(12px, 4vw, 34px) clamp(20px, 6vw, 56px) rgba(0, 31, 118, 0.42));
 }
 
-.work-submit-dialog__confirm img {
+.work-submit-dialog__bg {
   display: block;
   width: 100%;
   height: auto;
@@ -686,72 +894,172 @@ function viewMyWorks() {
   -webkit-user-drag: none;
 }
 
+.work-submit-dialog__icon {
+  position: absolute;
+  top: 23%;
+  left: 50%;
+  display: block;
+  width: 61%;
+  height: auto;
+  max-height: 34%;
+  object-fit: contain;
+  transform: translateX(-50%);
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.work-submit-dialog__title {
+  position: absolute;
+  right: 12%;
+  bottom: 40%;
+  left: 12%;
+  margin: 0;
+  color: #064cff;
+  font-size: clamp(24px, calc(var(--dialog-width) * 0.092), 42px);
+  font-size: clamp(24px, 9.2cqw, 42px);
+  font-weight: 900;
+  line-height: 1;
+  text-align: center;
+  letter-spacing: 0.03em;
+}
+
+.work-submit-dialog__confirm {
+  position: absolute;
+  right: 28%;
+  bottom: 7%;
+  left: 28%;
+  display: block;
+  aspect-ratio: 10 / 3.5;
+  padding: 0;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+}
+
+.work-submit-dialog__confirm-bg,
+.work-submit-dialog__confirm-text {
+  position: absolute;
+  inset: 0;
+}
+
+.work-submit-dialog__confirm-bg {
+  display: block;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+}
+
+.work-submit-dialog__confirm-text {
+  display: grid;
+  place-items: center;
+  color: #ffffff;
+  font-size: clamp(22px, calc(var(--dialog-width) * 0.088), 40px);
+  font-size: clamp(22px, 8.8cqw, 40px);
+  font-weight: 900;
+  line-height: 1;
+}
+
 .work-submit-dialog__confirm:active {
   transform: translateY(2px) scale(0.99);
 }
 
-@media (min-aspect-ratio: 3 / 4) {
-  .work-submit-stage {
-    --stage-width: min(calc(100dvh * 941 / 1672), 941px);
-  }
+.work-submit-confirm-dialog__panel {
+  --dialog-width: clamp(310px, 68vw, 650px);
 }
 
-@media (max-height: 760px) {
-  .work-submit-content {
+.work-submit-confirm-dialog__mark {
+  position: absolute;
+  top: 14%;
+  left: 50%;
+  display: block;
+  width: 30%;
+  height: auto;
+  user-select: none;
+  transform: translateX(-50%);
+  -webkit-user-drag: none;
+}
+
+.work-submit-confirm-dialog__message {
+  position: absolute;
+  top: 36%;
+  right: 12%;
+  left: 12%;
+  display: grid;
+  gap: clamp(7px, 1.4cqw, 12px);
+  margin: 0;
+  color: #071962;
+  font-size: clamp(16px, calc(var(--dialog-width) * 0.048), 30px);
+  font-size: clamp(16px, 4.8cqw, 30px);
+  font-weight: 900;
+  line-height: 1.12;
+  text-align: center;
+  letter-spacing: 0.02em;
+}
+
+.work-submit-confirm-dialog__confirm {
+  right: 30%;
+  bottom: 8%;
+  left: 30%;
+}
+
+.work-submit-confirm-dialog__confirm:disabled {
+  cursor: default;
+}
+
+.work-submit-page--compact .work-submit-content {
     --content-width: min(calc(var(--stage-width) * 0.7), 640px);
 
     gap: clamp(5px, 1vw, 9px);
     padding-top: clamp(3px, 0.7vw, 7px);
-  }
+}
 
-  .work-submit-upload {
-    max-height: 27dvh;
-  }
+.work-submit-page--compact .work-submit-upload {
+    max-height: calc(var(--work-submit-height) * 0.27);
+}
 
-  .work-submit-panel {
+.work-submit-page--compact .work-submit-panel {
     gap: clamp(5px, 1vw, 9px);
     height: calc(var(--content-width) * 680 / 706);
-    max-height: 39dvh;
+    max-height: calc(var(--work-submit-height) * 0.39);
     padding-top: 5.2%;
     padding-bottom: 5.2%;
-  }
+}
 
-  .work-submit-panel--ai {
+.work-submit-page--compact .work-submit-panel--ai {
     gap: clamp(4px, 0.8vw, 7px);
     height: calc(var(--content-width) * 760 / 706);
-    max-height: 46dvh;
+    max-height: calc(var(--work-submit-height) * 0.46);
     padding-top: 4.7%;
     padding-bottom: 4.7%;
-  }
+}
 
-  .work-submit-field {
+.work-submit-page--compact .work-submit-field {
     height: calc((var(--content-width) * 0.882) * 96 / 622);
-  }
+}
 
-  .work-submit-field--area {
+.work-submit-page--compact .work-submit-field--area {
     height: calc((var(--content-width) * 0.882) * 230 / 622);
-  }
+}
 
-  .work-submit-field--prompt {
+.work-submit-page--compact .work-submit-field--prompt {
     height: calc((var(--content-width) * 0.882) * 146 / 622);
-  }
+}
 
-  .work-submit-field__control--area {
+.work-submit-page--compact .work-submit-field__control--area {
     height: clamp(74px, 14vw, 128px);
-  }
+}
 
-  .work-submit-field__control--prompt {
+.work-submit-page--compact .work-submit-field__control--prompt {
     height: clamp(44px, 8vw, 82px);
-  }
+}
 
-  .work-submit-primary {
+.work-submit-page--compact .work-submit-primary {
     width: min(92%, 620px);
     height: calc(min(var(--content-width) * 0.92, 620px) * 112 / 680);
-  }
+}
 
-  .work-submit-return {
+.work-submit-page--compact .work-submit-return {
     width: min(92%, 620px);
     height: calc(min(var(--content-width) * 0.92, 620px) * 112 / 680);
-  }
 }
 </style>

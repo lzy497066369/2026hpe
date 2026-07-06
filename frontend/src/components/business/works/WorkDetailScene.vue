@@ -11,14 +11,21 @@ import voteButtonBgUrl from '@/assets/image/common/buttom-bg.png'
 import workFrameUrl from '@/assets/image/common/work-frame.png'
 import bgUrl from '@/assets/image/common/work-page-bg.png'
 import descriptionBgUrl from '@/assets/image/release-work/zuopinmiaoshu.png'
+import promptTextBgUrl from '@/assets/image/release-work/zuopinmiaoshu-2.png'
 import votesBgUrl from '@/assets/image/work-detail/votes-bg.png'
 import voteSuccessIconUrl from '@/assets/image/work-detail/votes-icon.png'
+import WorkAudioTurntable from '@/components/business/works/WorkAudioTurntable.vue'
+import WorkVideoPreview from '@/components/business/works/WorkVideoPreview.vue'
+import { useStableViewport } from '@/composables/useStableViewport'
 import { useActivityStore } from '@/stores/activity'
 import type { WorkGroup, WorkType } from '@/types/work'
+import { resolveWorkMedia } from '@/utils/workMedia'
 import { getAppErrorMessage, showAppError } from '@/utils/message'
+import { goBack as navigateBack } from '@/utils/navigation'
 
 interface DetailWork {
   id: string
+  serial?: number
   type: WorkType
   group: WorkGroup
   title: string
@@ -29,13 +36,16 @@ interface DetailWork {
   promptText: string
   voteCount: number
   coverUrl?: string
+  coverMimeType?: string
   contentUrl?: string
+  contentMimeType?: string
 }
 
 interface InfoRow {
   label: string
   value: string
   large?: boolean
+  variant?: 'description' | 'prompt'
 }
 
 const router = useRouter()
@@ -45,12 +55,12 @@ const isLoading = shallowRef(false)
 const isVoting = shallowRef(false)
 const loadError = shallowRef('')
 const voteSucceeded = shallowRef(false)
+const { isCompactHeight, isWideAspect, viewportStyle } = useStableViewport()
 
 const work = computed<DetailWork | null>(() => {
   const selected = activityStore.selectedWork
-  const current = selected
-    ? (activityStore.works.find((item) => item.id === selected.id) ?? selected)
-    : null
+  const listWork = selected ? activityStore.works.find((item) => item.id === selected.id) : null
+  const current = selected ? { ...listWork, ...selected } : null
 
   if (!current) {
     return null
@@ -58,6 +68,7 @@ const work = computed<DetailWork | null>(() => {
 
   return {
     id: current.id,
+    serial: current.serial,
     type: current.type,
     group: current.group,
     title: current.title,
@@ -68,11 +79,21 @@ const work = computed<DetailWork | null>(() => {
     promptText: current.promptText || '未填写',
     voteCount: current.voteCount,
     coverUrl: current.coverUrl,
+    coverMimeType: current.coverMimeType,
     contentUrl: current.contentUrl,
+    contentMimeType: current.contentMimeType,
   }
 })
 
-const workImageSrc = computed(() => work.value?.coverUrl || work.value?.contentUrl || '')
+const workMedia = computed(() => resolveWorkMedia(work.value ?? {}))
+const serialLabel = computed(() => {
+  if (!work.value) {
+    return ''
+  }
+
+  const serial = work.value.serial ?? (Number(work.value.id) || 0)
+  return serial.toString().padStart(3, '0')
+})
 const authorName = computed(() => work.value?.authorName?.trim() || work.value?.employeeNo?.trim() || '未填写')
 
 const infoRows = computed<InfoRow[]>(() => {
@@ -91,11 +112,11 @@ const infoRows = computed<InfoRow[]>(() => {
     return [
       ...commonRows,
       { label: '创作工具', value: work.value.toolName },
-      { label: '提示词', value: work.value.promptText, large: true },
+      { label: '提示词', value: work.value.promptText, large: true, variant: 'prompt' },
     ]
   }
 
-  return [...commonRows, { label: '作品描述', value: work.value.description, large: true }]
+  return [...commonRows, { label: '作品描述', value: work.value.description, large: true, variant: 'description' }]
 })
 
 onMounted(() => {
@@ -146,28 +167,38 @@ function groupLabel(group: WorkGroup) {
 }
 
 function typeLabel(type: WorkType) {
-  return type === 'ai' ? '智能创作' : '传统创作'
+  return type === 'ai' ? 'AI 创作' : '传统创作'
 }
 
 function goBack() {
-  const previousPath = window.history.state?.back
-  if (typeof previousPath === 'string' && previousPath.startsWith('/works/home')) {
-    void router.back()
-    return
-  }
-
-  void router.replace('/works/home')
+  navigateBack(router)
 }
 
 function closeVoteSuccessDialog() {
   voteSucceeded.value = false
 }
 
+function rowBackground(row: InfoRow) {
+  if (row.variant === 'prompt') {
+    return promptTextBgUrl
+  }
+
+  return row.large ? descriptionBgUrl : infoItemBgUrl
+}
+
 </script>
 
 <template>
-  <main class="work-detail-page" :aria-label="work?.type === 'ai' ? '智能创作作品详情' : '传统作品详情'">
-    <section class="work-detail-stage" :style="{ backgroundImage: `url(${bgUrl})` }">
+  <main
+    class="work-detail-page"
+    :class="{
+      'work-detail-page--compact': isCompactHeight,
+      'work-detail-page--wide': isWideAspect,
+    }"
+    :aria-label="work?.type === 'ai' ? 'AI 创作作品详情' : '传统作品详情'"
+    :style="{ ...viewportStyle, backgroundImage: `url(${bgUrl})` }"
+  >
+    <section class="work-detail-stage">
       <header class="work-detail-header">
         <img class="work-detail-header__logo" :src="logoUrl" alt="HPE" />
       </header>
@@ -180,12 +211,21 @@ function closeVoteSuccessDialog() {
         <figure class="work-detail-cover" :style="{ backgroundImage: `url(${workFrameUrl})` }">
           <span class="work-detail-cover__viewport">
             <img
-              v-if="workImageSrc"
+              v-if="workMedia && workMedia.kind === 'image'"
               class="work-detail-cover__image"
-              :src="workImageSrc"
+              :src="workMedia.displayUrl"
               :alt="work.title"
             />
+            <WorkVideoPreview
+              v-else-if="workMedia && workMedia.kind === 'video'"
+              class="work-detail-cover__image"
+              :src="workMedia.displayUrl"
+              :poster="workMedia.posterUrl"
+              :label="work.title"
+            />
+            <WorkAudioTurntable v-else-if="workMedia && workMedia.kind === 'audio'" class="work-detail-audio" :src="workMedia.displayUrl" />
             <span v-else class="work-detail-cover__empty">暂无作品图片</span>
+            <span class="work-detail-cover__serial" aria-hidden="true">{{ serialLabel }}</span>
           </span>
         </figure>
 
@@ -194,13 +234,18 @@ function closeVoteSuccessDialog() {
           <strong class="work-detail-votes__count">{{ work.voteCount }}</strong>
         </div>
 
-        <section class="work-detail-info" :style="{ backgroundImage: `url(${infoBgUrl})` }" aria-label="作品信息">
+        <section
+          class="work-detail-info"
+          :class="{ 'work-detail-info--ai': work.type === 'ai' }"
+          :style="{ backgroundImage: `url(${infoBgUrl})` }"
+          aria-label="作品信息"
+        >
           <div
             v-for="row in infoRows"
             :key="row.label"
             class="work-detail-info__row"
             :class="{ 'work-detail-info__row--large': row.large }"
-            :style="{ backgroundImage: `url(${row.large ? descriptionBgUrl : infoItemBgUrl})` }"
+            :style="{ backgroundImage: `url(${rowBackground(row)})` }"
           >
             <span class="work-detail-info__label">{{ row.label }}</span>
             <span class="work-detail-info__value">{{ row.value }}</span>
@@ -221,7 +266,7 @@ function closeVoteSuccessDialog() {
           <button
             class="work-detail-action work-detail-action--back"
             type="button"
-            aria-label="返回才艺大赛首页"
+            aria-label="返回"
             @click="goBack"
           >
             <span class="work-detail-action__bg" :style="{ backgroundImage: `url(${backButtonBgUrl})` }" />
@@ -260,37 +305,43 @@ function closeVoteSuccessDialog() {
 
 <style scoped>
 .work-detail-page {
+  --work-detail-height: var(--stable-viewport-height, 100dvh);
+
+  position: fixed;
+  inset: 0;
   display: grid;
-  height: 100dvh;
+  width: var(--stable-viewport-width, 100vw);
+  height: var(--work-detail-height);
   overflow: hidden;
+  overscroll-behavior: none;
   background:
     linear-gradient(180deg, #006bff 0%, #169eff 58%, #004fcc 100%);
+  background-position: center center;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
 }
 
 .work-detail-stage {
-  --stage-width: min(100vw, 941px);
+  --stage-width: min(var(--stable-viewport-width, 100vw), 941px);
 
   position: relative;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   width: var(--stage-width);
-  height: 100dvh;
+  height: var(--work-detail-height);
   margin: 0 auto;
   overflow: hidden;
-  background-position: center center;
-  background-repeat: no-repeat;
-  background-size: cover;
 }
 
 .work-detail-header {
   position: relative;
   z-index: 2;
-  padding: clamp(24px, 4.8vw, 45px) clamp(30px, 5.4vw, 51px) 0;
+  padding: clamp(24px, 4.8vw, 45px) clamp(24px, 4.6vw, 43px) 0;
 }
 
 .work-detail-header__logo {
   display: block;
-  width: clamp(116px, 23.2vw, 218px);
+  width: clamp(80px, 15vw, 172px);
   height: auto;
   user-select: none;
   -webkit-user-drag: none;
@@ -306,8 +357,14 @@ function closeVoteSuccessDialog() {
   align-content: start;
   gap: clamp(9px, 1.65vw, 16px);
   width: var(--detail-content-width);
+  min-height: 0;
+  max-height: 100%;
   margin: 0 auto;
   padding: clamp(2px, 0.6vw, 6px) 0 clamp(16px, 2.8vw, 27px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 .work-detail-cover {
@@ -327,7 +384,7 @@ function closeVoteSuccessDialog() {
   padding: clamp(34px, 7vw, 66px) clamp(20px, 4vw, 38px);
   margin: clamp(80px, 16vw, 150px) 0 0;
   color: #071962;
-  font-size: clamp(24px, 5vw, 48px);
+  font-size: clamp(24px, calc(var(--detail-content-width) * 0.071), 48px);
   font-weight: 900;
   line-height: 1.25;
   text-align: center;
@@ -348,7 +405,9 @@ function closeVoteSuccessDialog() {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.36);
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.66), rgba(104, 223, 255, 0.2)),
+    rgba(255, 255, 255, 0.38);
   border-radius: clamp(8px, 1.6vw, 16px);
 }
 
@@ -356,17 +415,44 @@ function closeVoteSuccessDialog() {
   display: block;
   width: 100%;
   height: 100%;
+  min-width: 0;
+  min-height: 0;
   object-fit: contain;
   object-position: center;
   user-select: none;
   -webkit-user-drag: none;
 }
 
+.work-detail-audio {
+  width: 100%;
+  height: 100%;
+}
+
 .work-detail-cover__empty {
   color: #1265ff;
-  font-size: clamp(22px, 4.5vw, 42px);
+  font-size: clamp(22px, calc(var(--detail-content-width) * 0.064), 42px);
   font-weight: 900;
-  text-shadow: 0 2px 0 rgba(255, 255, 255, 0.82);
+}
+
+.work-detail-cover__serial {
+  position: absolute;
+  right: clamp(8px, calc(var(--detail-content-width) * 0.018), 14px);
+  bottom: clamp(8px, calc(var(--detail-content-width) * 0.018), 14px);
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  min-width: clamp(32px, calc(var(--detail-content-width) * 0.068), 45px);
+  height: clamp(25px, calc(var(--detail-content-width) * 0.052), 35px);
+  padding: 0 0.42em;
+  color: #ffffff;
+  font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+  font-size: clamp(15px, calc(var(--detail-content-width) * 0.035), 23px);
+  font-weight: 950;
+  line-height: 1;
+  background: rgba(7, 25, 98, 0.78);
+  border: 2px solid rgba(255, 255, 255, 0.82);
+  border-radius: 999px;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.22);
 }
 
 .work-detail-votes {
@@ -383,13 +469,13 @@ function closeVoteSuccessDialog() {
 
 .work-detail-votes__label {
   color: #071962;
-  font-size: clamp(20px, 4vw, 38px);
+  font-size: clamp(20px, calc(var(--detail-content-width) * 0.057), 38px);
   font-weight: 900;
 }
 
 .work-detail-votes__count {
   color: #f28c00;
-  font-size: clamp(34px, 6.4vw, 60px);
+  font-size: clamp(34px, calc(var(--detail-content-width) * 0.091), 60px);
   font-weight: 900;
   line-height: 1;
 }
@@ -406,9 +492,15 @@ function closeVoteSuccessDialog() {
   background-size: 100% 100%;
 }
 
+.work-detail-info--ai {
+  gap: clamp(5px, 1vw, 10px);
+  padding-top: 5.1%;
+  padding-bottom: 5.1%;
+}
+
 .work-detail-info__row {
   display: grid;
-  grid-template-columns: 29% minmax(0, 1fr);
+  grid-template-columns: 31% minmax(0, 1fr);
   align-items: center;
   width: 100%;
   aspect-ratio: 622 / 86;
@@ -418,32 +510,60 @@ function closeVoteSuccessDialog() {
   background-size: 100% 100%;
 }
 
+.work-detail-info--ai .work-detail-info__row {
+  aspect-ratio: 622 / 76;
+}
+
 .work-detail-info__row--large {
   align-items: start;
   aspect-ratio: 650 / 188;
-  padding-top: 4.2%;
+  padding-top: 3%;
+  padding-bottom: 3%;
+}
+
+.work-detail-info--ai .work-detail-info__row--large {
+  aspect-ratio: 650 / 164;
+  padding-top: 3.8%;
 }
 
 .work-detail-info__label,
 .work-detail-info__value {
-  overflow: hidden;
   color: #071962;
-  font-size: clamp(15px, 3vw, 28px);
+  font-size: clamp(15px, calc(var(--detail-content-width) * 0.040), 28px);
   font-weight: 900;
   line-height: 1.25;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.work-detail-info__label {
+  overflow: visible;
+}
+
 .work-detail-info__value {
+  display: block;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
   color: #1265ff;
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.work-detail-info__value::-webkit-scrollbar {
+  display: none;
 }
 
 .work-detail-info__row--large .work-detail-info__value {
-  display: -webkit-box;
-  white-space: normal;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 4;
+  align-self: stretch;
+  height: 100%;
+  padding-right: 0.3em;
+  overflow-x: hidden;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .work-detail-actions {
@@ -484,15 +604,9 @@ function closeVoteSuccessDialog() {
   place-items: center;
   color: #ffffff;
   padding-bottom: 0.04em;
-  font-size: clamp(24px, 4.8vw, 44px);
+  font-size: clamp(24px, calc(var(--detail-content-width) * 0.069), 44px);
   font-weight: 900;
   line-height: 1;
-  text-shadow:
-    3px 0 0 #000000,
-    -3px 0 0 #000000,
-    0 3px 0 #000000,
-    0 -3px 0 #000000,
-    0 5px 0 rgba(0, 0, 0, 0.35);
 }
 
 .work-detail-action--vote .work-detail-action__text {
@@ -531,7 +645,7 @@ function closeVoteSuccessDialog() {
 .work-detail-vote-dialog__panel {
   position: relative;
   z-index: 1;
-  width: min(calc(var(--stage-width) * 0.82), 660px);
+  width: min(calc(var(--stage-width) * 0.6), 660px);
   filter: drop-shadow(0 clamp(10px, 2.8vw, 26px) clamp(20px, 5vw, 46px) rgba(0, 22, 97, 0.36));
 }
 
@@ -562,7 +676,7 @@ function closeVoteSuccessDialog() {
   left: 10%;
   margin: 0;
   color: #071962;
-  font-size: clamp(32px, 7vw, 66px);
+  font-size: clamp(32px, calc(var(--stage-width) * 0.07), 66px);
   font-weight: 900;
   line-height: 1.1;
   text-align: center;
@@ -598,37 +712,24 @@ function closeVoteSuccessDialog() {
   display: grid;
   place-items: center;
   color: #ffffff;
-  font-size: clamp(26px, 5.4vw, 50px);
+  font-size: clamp(26px, calc(var(--stage-width) * 0.054), 50px);
   font-weight: 900;
   line-height: 1;
-  text-shadow:
-    3px 0 0 #000000,
-    -3px 0 0 #000000,
-    0 3px 0 #000000,
-    0 -3px 0 #000000,
-    0 5px 0 rgba(0, 0, 0, 0.35);
 }
 
 .work-detail-vote-dialog__confirm:active {
   transform: translateY(2px) scale(0.99);
 }
 
-@media (min-aspect-ratio: 3 / 4) {
-  .work-detail-stage {
-    --stage-width: min(calc(100dvh * 941 / 1672), 941px);
-  }
+.work-detail-page--compact .work-detail-content {
+  --detail-content-width: min(calc(var(--stage-width) * 0.7), 640px);
+
+  gap: clamp(8px, 1.6vw, 15px);
 }
 
-@media (max-height: 720px) {
-  .work-detail-content {
-    gap: clamp(8px, 1.6vw, 15px);
-    --detail-content-width: min(calc(var(--stage-width) * 0.68), 640px);
-  }
-
-  .work-detail-info {
-    gap: clamp(6px, 1.15vw, 11px);
-    padding-top: 5.2%;
-    padding-bottom: 5.2%;
-  }
+.work-detail-page--compact .work-detail-info {
+  gap: clamp(6px, 1.15vw, 11px);
+  padding-top: 5.2%;
+  padding-bottom: 5.2%;
 }
 </style>

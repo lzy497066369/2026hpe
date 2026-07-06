@@ -56,13 +56,13 @@ export const registrationSubmittedActions: DesignAction[] = [
 
 export const registrationStatusActions: DesignAction[] = [
   { label: '上传传统作品', to: '/works/submit/traditional' },
-  { label: '上传智能创作作品', to: '/works/submit/ai' },
+  { label: '上传AI 创作作品', to: '/works/submit/ai' },
   { label: '返回首页', to: '/home', variant: 'secondary' },
 ]
 
 export const worksHomeActions: DesignAction[] = [
   { label: '传统创作上传', to: '/works/submit/traditional' },
-  { label: '智能创作上传', to: '/works/submit/ai' },
+  { label: 'AI 创作上传', to: '/works/submit/ai' },
   { label: '作品列表', to: '/works/list' },
   { label: '我的作品', to: '/works/mine' },
 ]
@@ -90,13 +90,13 @@ export const voteConfirmActions: DesignAction[] = [
 export const myWorksActions: DesignAction[] = [
   { label: '编辑作品信息', to: '/works/mine?dialog=edit' },
   { label: '上传传统作品', to: '/works/submit/traditional' },
-  { label: '上传智能创作作品', to: '/works/submit/ai' },
+  { label: '上传AI 创作作品', to: '/works/submit/ai' },
   { label: '返回首页', to: '/home', variant: 'secondary' },
 ]
 
 export const workEditActions: DesignAction[] = [
-  { label: '保存修改', to: '/works/mine?state=multiple' },
-  { label: '取消', to: '/works/mine?state=multiple', variant: 'secondary' },
+  { label: '保存修改', to: '/works/mine' },
+  { label: '取消', to: '/works/mine', variant: 'secondary' },
 ]
 
 export const lotteryActions: DesignAction[] = [

@@ -12,13 +12,16 @@ export interface WorkItem {
   employeeNo?: string
   authorName?: string
   coverUrl?: string
+  coverMimeType?: string
   contentUrl?: string
+  contentMimeType?: string
   contentFileId?: string
   toolName?: string
   promptText?: string
   auditStatus: WorkAuditStatus
   publishStatus: WorkPublishStatus
   voteCount: number
+  serial?: number
 }
 
 export interface WorkListQuery {

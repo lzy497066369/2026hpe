@@ -23,7 +23,7 @@ SET FOREIGN_KEY_CHECKS = 0;
 DROP TABLE IF EXISTS `activity_settings`;
 CREATE TABLE `activity_settings`  (
   `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT,
-  `key` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `key` varchar(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `label` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `type` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'string',
   `value` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL,
@@ -37,5 +37,10 @@ CREATE TABLE `activity_settings`  (
 -- ----------------------------
 -- Records of activity_settings
 -- ----------------------------
+INSERT INTO `activity_settings` VALUES (1, 'activity_ends_at', '活动结束时间', 'datetime', '2026-07-09 23:59:59', '活动结束后不可上传作品和玩游戏，资料填写与抽奖仍可继续。', NULL, NULL);
+INSERT INTO `activity_settings` VALUES (2, 'lottery_opens_at', '抽奖开放时间', 'datetime', '2026-07-09 00:00:00', '抽奖中心开放时间。', NULL, NULL);
+INSERT INTO `activity_settings` VALUES (3, 'upload_enabled', '上传作品开关', 'boolean', 'true', '控制前台上传作品入口。', NULL, NULL);
+INSERT INTO `activity_settings` VALUES (4, 'game_enabled', '游戏开关', 'boolean', 'true', '控制前台游戏入口。', NULL, NULL);
+INSERT INTO `activity_settings` VALUES (5, 'vote_enabled', '投票开关', 'boolean', 'true', '控制前台投票能力。', NULL, NULL);
 
 SET FOREIGN_KEY_CHECKS = 1;
