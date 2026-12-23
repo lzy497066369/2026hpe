@@ -25,7 +25,9 @@ import { getAppErrorMessage, showAppError } from '@/utils/message'
 import { goBack as navigateBack } from '@/utils/navigation'
 import {
   hasRemainingChance,
+  isBeforeLotteryAnnouncementOpen,
   isBeforeLotteryOpen,
+  LOTTERY_ANNOUNCEMENT_NOT_OPEN_MESSAGE,
   resolveEligibleMessage,
   resolveIneligibleMessage,
   shouldShowLotteryCardActive,
@@ -147,7 +149,12 @@ function openRules() {
 }
 
 function openAnnouncement() {
-  shouldShowAnnouncementUnavailable.value = true
+  if (isBeforeLotteryAnnouncementOpen()) {
+    shouldShowAnnouncementUnavailable.value = true
+    return
+  }
+
+  go('/lottery/announcement')
 }
 
 async function confirmDialog() {
@@ -185,7 +192,6 @@ function closeAnnouncementUnavailable() {
 
 function confirmAnnouncementUnavailable() {
   shouldShowAnnouncementUnavailable.value = false
-  go('/lottery/announcement')
 }
 
 function go(path: string) {
@@ -284,7 +290,7 @@ function goBack() {
           <img class="lottery-announcement-dialog__decor" :src="announcementUnavailableUrl" alt="" aria-hidden="true" />
           <p class="lottery-announcement-dialog__message">
             <span>获奖信息暂未出炉</span>
-            <span>请7月10日后再来查看</span>
+            <span>{{ LOTTERY_ANNOUNCEMENT_NOT_OPEN_MESSAGE }}</span>
           </p>
           <button
             class="lottery-announcement-dialog__button"

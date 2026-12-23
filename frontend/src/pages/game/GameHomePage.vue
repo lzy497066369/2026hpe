@@ -10,12 +10,23 @@ import ruleButtonUrl from '@/assets/image/game/rule-buttom.png'
 import startButtonUrl from '@/assets/image/game/start-bottom.png'
 import titleUrl from '@/assets/image/game/title.png'
 import bgUrl from '@/assets/image/game/bg.png'
+import { ACTIVITY_ENDED_MESSAGE, isActivityEnded } from '@/utils/activityDeadline'
+import { showAppError } from '@/utils/message'
 
 const router = useRouter()
 const showRules = shallowRef(false)
 
 function go(path: string) {
   void router.push(path)
+}
+
+function startGame() {
+  if (isActivityEnded()) {
+    showAppError(ACTIVITY_ENDED_MESSAGE)
+    return
+  }
+
+  go('/game/play')
 }
 
 function openRules() {
@@ -35,7 +46,7 @@ function closeRules() {
       </h1>
 
       <nav class="game-home-actions" aria-label="游戏操作">
-        <button class="game-home-action game-home-action--start" type="button" @click="go('/game/play')">
+        <button class="game-home-action game-home-action--start" type="button" @click="startGame">
           <img :src="startButtonUrl" alt="开始游戏" />
         </button>
         <button class="game-home-action game-home-action--rank" type="button" @click="go('/game/rank')">

@@ -25,6 +25,7 @@ import { useLocalUpload } from '@/composables/useLocalUpload'
 import { limitWorkText, WORK_FIELD_LIMITS } from '@/constants/workFormLimits'
 import { useActivityStore } from '@/stores/activity'
 import type { WorkGroup, WorkItem, WorkType } from '@/types/work'
+import { ACTIVITY_ENDED_MESSAGE, isActivityEnded } from '@/utils/activityDeadline'
 import { getAppErrorMessage, showAppError } from '@/utils/message'
 import { goBack as navigateBack } from '@/utils/navigation'
 
@@ -152,6 +153,11 @@ function requestSubmitWork() {
     return
   }
 
+  if (isActivityEnded()) {
+    showAppError(ACTIVITY_ENDED_MESSAGE)
+    return
+  }
+
   const validationMessage = getValidationMessage()
   if (validationMessage) {
     showAppError(validationMessage)
@@ -178,6 +184,11 @@ async function confirmSubmitWork() {
 
 async function submitWork() {
   if (isSubmitting.value) {
+    return
+  }
+
+  if (isActivityEnded()) {
+    showAppError(ACTIVITY_ENDED_MESSAGE)
     return
   }
 
@@ -217,6 +228,11 @@ function goBack() {
 }
 
 function openMediaPicker() {
+  if (isActivityEnded()) {
+    showAppError(ACTIVITY_ENDED_MESSAGE)
+    return
+  }
+
   shouldShowMediaPicker.value = true
 }
 
@@ -225,6 +241,12 @@ function closeMediaPicker() {
 }
 
 function chooseUploadType(type: UploadMediaType) {
+  if (isActivityEnded()) {
+    showAppError(ACTIVITY_ENDED_MESSAGE)
+    closeMediaPicker()
+    return
+  }
+
   selectedUploadType.value = type
   upload.clearFile()
   closeMediaPicker()

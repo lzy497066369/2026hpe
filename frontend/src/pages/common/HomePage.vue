@@ -29,7 +29,7 @@ import { onBeforeUnmount, onMounted } from 'vue'
 
 import { scheduleIdlePreload } from '@/utils/assetPreload'
 
-const version = '3.6.9'
+const version = '4.0.0'
 const gamePreloadAssets = [
   gameOkBgUrl,
   gameBgUrl,

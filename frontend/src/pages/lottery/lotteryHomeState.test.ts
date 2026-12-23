@@ -3,6 +3,7 @@ import test from 'node:test'
 
 import {
   hasRemainingChance,
+  isBeforeLotteryAnnouncementOpen,
   isBeforeLotteryOpen,
   resolveEligibleMessage,
   resolveIneligibleMessage,
@@ -33,6 +34,12 @@ test('isBeforeLotteryOpen is true before July 10 09:00 and false at opening time
   assert.equal(isBeforeLotteryOpen(new Date('2026-07-10T08:59:59+08:00')), true)
   assert.equal(isBeforeLotteryOpen(new Date('2026-07-10T09:00:00+08:00')), false)
   assert.equal(isBeforeLotteryOpen(new Date('2026-07-10T09:00:01+08:00')), false)
+})
+
+test('isBeforeLotteryAnnouncementOpen is true before July 10 17:00 and false at opening time', () => {
+  assert.equal(isBeforeLotteryAnnouncementOpen(new Date('2026-07-10T16:59:59+08:00')), true)
+  assert.equal(isBeforeLotteryAnnouncementOpen(new Date('2026-07-10T17:00:00+08:00')), false)
+  assert.equal(isBeforeLotteryAnnouncementOpen(new Date('2026-07-10T17:00:01+08:00')), false)
 })
 
 test('resolveInitialLotteryDialog prefers fragrance when both pools are drawable', () => {

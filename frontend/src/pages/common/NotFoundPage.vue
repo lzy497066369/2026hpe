@@ -3,7 +3,7 @@ import logoUrl from '@/assets/image/logo.png'
 import { shallowRef } from 'vue'
 
 const isRefreshing = shallowRef(false)
-const version = '3.6.9'
+const version = '4.0.0'
 
 async function refreshProgram() {
   if (isRefreshing.value) {

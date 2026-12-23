@@ -19,6 +19,7 @@ import WorkVideoPreview from '@/components/business/works/WorkVideoPreview.vue'
 import { useStableViewport } from '@/composables/useStableViewport'
 import { useActivityStore } from '@/stores/activity'
 import type { WorkGroup, WorkType } from '@/types/work'
+import { ACTIVITY_ENDED_MESSAGE, isActivityEnded } from '@/utils/activityDeadline'
 import { resolveWorkMedia } from '@/utils/workMedia'
 import { getAppErrorMessage, showAppError } from '@/utils/message'
 import { goBack as navigateBack } from '@/utils/navigation'
@@ -147,6 +148,11 @@ async function loadWork() {
 
 async function voteWork() {
   if (!work.value || isVoting.value) {
+    return
+  }
+
+  if (isActivityEnded()) {
+    showAppError(ACTIVITY_ENDED_MESSAGE)
     return
   }
 

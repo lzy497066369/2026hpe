@@ -30,6 +30,8 @@ import {
 import type { PixelRunnerEvent } from '@/composables/game/usePixelRunnerGame'
 import { resolveContinuousHorizontalSwipeStep } from '@/composables/game/runnerSwipe'
 import { getCollectibleFeedbackTheme, type GameFeedbackTone } from './gameFeedbackTheme'
+import { ACTIVITY_ENDED_MESSAGE, isActivityEnded } from '@/utils/activityDeadline'
+import { showAppError } from '@/utils/message'
 
 const router = useRouter()
 const activityStore = useActivityStore()
@@ -146,6 +148,12 @@ let feedbackIdSeed = 1
 const feedbackTimeouts = new Set<number>()
 
 onMounted(() => {
+  if (isActivityEnded()) {
+    showAppError(ACTIVITY_ENDED_MESSAGE)
+    void router.replace('/game')
+    return
+  }
+
   playBackgroundMusic()
   window.addEventListener('keydown', handleKeydown)
   window.addEventListener('pointerup', handlePointerEnd, { passive: true })

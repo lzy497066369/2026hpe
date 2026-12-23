@@ -5,7 +5,9 @@ export type LotteryDialog = 'eligible' | 'ineligible' | 'win' | 'lose' | ''
 export type LotterySourceType = 'fragrance_vote' | 'dream_park'
 
 const LOTTERY_OPEN_TIME = new Date('2026-07-10T09:00:00+08:00').getTime()
+const LOTTERY_ANNOUNCEMENT_OPEN_TIME = new Date('2026-07-10T17:00:00+08:00').getTime()
 export const LOTTERY_NOT_OPEN_MESSAGE = '抽奖暂未开放，\n请您7月10日9:00再来'
+export const LOTTERY_ANNOUNCEMENT_NOT_OPEN_MESSAGE = '请7月10日17:00后再来查看'
 
 export interface LotteryQualificationMap {
   fragrance: LotteryQualification | null
@@ -14,6 +16,10 @@ export interface LotteryQualificationMap {
 
 export function isBeforeLotteryOpen(now: Date = new Date()): boolean {
   return now.getTime() < LOTTERY_OPEN_TIME
+}
+
+export function isBeforeLotteryAnnouncementOpen(now: Date = new Date()): boolean {
+  return now.getTime() < LOTTERY_ANNOUNCEMENT_OPEN_TIME
 }
 
 export function toLotterySourceType(kind: LotteryKind): LotterySourceType {

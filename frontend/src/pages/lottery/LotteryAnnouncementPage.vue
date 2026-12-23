@@ -13,6 +13,7 @@ import tableItemUrl from '@/assets/image/lottery-center/gognshi/table-item.png'
 import { getLotteryAnnouncements } from '@/services/modules/lottery'
 import type { LotteryAnnouncement, LotteryAnnouncementWinner } from '@/types/lottery'
 import { getAppErrorMessage, showAppError } from '@/utils/message'
+import { isBeforeLotteryAnnouncementOpen } from './lotteryHomeState'
 
 type AnnouncementKind = 'fragrance' | 'dream'
 
@@ -35,6 +36,12 @@ const currentWinners = computed(() => announcements.value[activeKind.value])
 const tableRows = computed<AnnouncementRow[]>(() => currentWinners.value.map(toAnnouncementRow))
 
 onMounted(() => {
+  if (isBeforeLotteryAnnouncementOpen()) {
+    loadError.value = '获奖公示暂未开放'
+    showAppError(loadError.value)
+    return
+  }
+
   void loadAnnouncements()
 })
 

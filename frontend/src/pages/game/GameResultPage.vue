@@ -8,6 +8,7 @@ import returnButtonUrl from '@/assets/image/game/return-bg.png'
 import replayButtonUrl from '@/assets/image/game/zailaiyiju.png'
 import rankingButtonUrl from '@/assets/image/game/ranking-list-bottom.png'
 import { useActivityStore } from '@/stores/activity'
+import { ACTIVITY_ENDED_MESSAGE, isActivityEnded } from '@/utils/activityDeadline'
 import { getAppErrorMessage, showAppError, showAppSuccess } from '@/utils/message'
 
 const router = useRouter()
@@ -39,6 +40,15 @@ const submitLabel = computed(() => {
 
 function go(path: string) {
   void router.push(path)
+}
+
+function replayGame() {
+  if (isActivityEnded()) {
+    showAppError(ACTIVITY_ENDED_MESSAGE)
+    return
+  }
+
+  go('/game/play')
 }
 
 async function retrySyncRecord() {
@@ -83,7 +93,7 @@ async function retrySyncRecord() {
           :style="{ backgroundImage: `url(${replayButtonUrl})` }"
           type="button"
           aria-label="再来一局"
-          @click="go('/game/play')"
+          @click="replayGame"
         />
         <button
           class="game-result-action game-result-action--image"

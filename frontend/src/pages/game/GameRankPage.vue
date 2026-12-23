@@ -17,6 +17,8 @@ import { getGameRankings } from '@/services/modules/game'
 import { useActivityStore } from '@/stores/activity'
 import { useAuthStore } from '@/stores/auth'
 import type { GameRankingItem, GameRecord } from '@/types/game'
+import { ACTIVITY_ENDED_MESSAGE, isActivityEnded } from '@/utils/activityDeadline'
+import { showAppError } from '@/utils/message'
 
 const router = useRouter()
 const activityStore = useActivityStore()
@@ -108,6 +110,15 @@ function go(path: string) {
   void router.push(path)
 }
 
+function replayGame() {
+  if (isActivityEnded()) {
+    showAppError(ACTIVITY_ENDED_MESSAGE)
+    return
+  }
+
+  go('/game/play')
+}
+
 function getRankVisual(rank: number) {
   if (rank === 1) {
     return firstUrl
@@ -181,7 +192,7 @@ function getRowKey(item: GameRankingItem, index: number) {
           :style="{ backgroundImage: `url(${replayButtonUrl})` }"
           type="button"
           aria-label="再玩一次"
-          @click="go('/game/play')"
+          @click="replayGame"
         />
         <button
           class="game-rank-action game-rank-action--image"
